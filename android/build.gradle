@@ -1,0 +1,50 @@
+plugins { id 'com.android.application' }
+
+configurations { arm64Natives }
+
+def nativeDirectory = layout.buildDirectory.dir('generated/gdxNatives')
+def extractNatives = tasks.register('extractArm64Natives') {
+    inputs.files(configurations.arm64Natives)
+    outputs.dir(nativeDirectory)
+    doLast {
+        project.sync {
+            from(configurations.arm64Natives.collect { zipTree(it) }) {
+                include '*.so'
+                into 'arm64-v8a'
+            }
+            into nativeDirectory
+        }
+    }
+}
+
+android {
+    namespace 'icu.ringona.maxinjury'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'icu.ringona.maxinjury'
+        minSdk 30
+        targetSdk 36
+        versionCode 3
+        versionName '1.1.0'
+        ndk { abiFilters 'arm64-v8a' }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_11
+        targetCompatibility JavaVersion.VERSION_11
+    }
+    sourceSets.main {
+        assets.srcDirs = [rootProject.file('assets')]
+        jniLibs.srcDir(nativeDirectory)
+    }
+    androidResources { noCompress += ['wav', 'mesh'] }
+}
+
+tasks.named('preBuild') { dependsOn(extractNatives) }
+
+dependencies {
+    implementation project(':core')
+    implementation "com.badlogicgames.gdx:gdx-backend-android:${rootProject.gdxVersion}"
+    arm64Natives "com.badlogicgames.gdx:gdx-platform:${rootProject.gdxVersion}:natives-arm64-v8a"
+    arm64Natives "com.badlogicgames.gdx:gdx-freetype-platform:${rootProject.gdxVersion}:natives-arm64-v8a"
+}

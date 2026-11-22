@@ -1,0 +1,13 @@
+buildscript {
+    repositories { mavenCentral(); google() }
+    dependencies { classpath 'com.android.tools.build:gradle:8.11.1' }
+}
+
+allprojects {
+    repositories { mavenCentral(); google() }
+}
+
+ext {
+    gdxVersion = '1.14.2'
+    roboVMVersion = '3.0.1'
+}

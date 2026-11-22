@@ -1,0 +1,29 @@
+buildscript {
+    repositories { mavenCentral() }
+    dependencies {
+        classpath "com.mobidevelop.robovm:robovm-gradle-plugin:${rootProject.ext.roboVMVersion}"
+    }
+}
+
+apply plugin: 'java'
+apply plugin: 'robovm'
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+dependencies {
+    implementation project(':core')
+    implementation "com.mobidevelop.robovm:robovm-rt:${rootProject.ext.roboVMVersion}"
+    implementation "com.mobidevelop.robovm:robovm-cocoatouch:${rootProject.ext.roboVMVersion}"
+    implementation "com.badlogicgames.gdx:gdx-backend-robovm-metalangle:${rootProject.ext.gdxVersion}"
+    implementation "com.badlogicgames.gdx:gdx-platform:${rootProject.ext.gdxVersion}:natives-ios"
+    implementation "com.badlogicgames.gdx:gdx-freetype-platform:${rootProject.ext.gdxVersion}:natives-ios"
+    testImplementation 'junit:junit:4.13.2'
+}
+
+robovm {
+    arch = 'arm64'
+    archs = 'arm64'
+}

@@ -1,0 +1,110 @@
+package icu.ringona.maxinjury;
+
+import static org.junit.Assert.*;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import org.jbox2d.common.Vec2;
+import org.junit.Test;
+
+public class GameInputTest {
+    @Test public void releaseUsesRecentMotionAtEitherTouchEventRate() {
+        for (int interval : new int[] {4, 16}) {
+            SwipeHistory history = new SwipeHistory();
+            history.start(0, 0, 1000);
+            for (int t = interval; t < 240; t += interval) history.record(t, -t * .5f, 1000 + t);
+            history.record(240, -120, 1240);
+            assertEquals(6000f / 34, history.oldestX(), .001f);
+            assertEquals(-3000f / 34, history.oldestY(), .001f);
+            history.record(240, -120, 3000);
+            assertEquals(240, history.oldestX(), 0);
+            history.start(4, 6, 4000);
+            history.record(24, 13, 4015);
+            assertEquals(4, history.oldestX(), 0);
+        }
+    }
+
+    @Test public void sameGameSecondAtBothPhoneRefreshRatesAndNoCatchUpAfterPause() {
+        for (int rate : new int[] {30, 60, 90, 120}) {
+            SimulationClock clock = new SimulationClock();
+            int steps = 0;
+            for (int frame = 0; frame <= rate; frame++) steps += clock.advance(frame * 1_000_000_000L / rate);
+            assertEquals("refresh " + rate, 60, steps);
+            clock.advance(1_001_000_000L);
+            clock.reset();
+            assertEquals(0, clock.advance(75_000_000_000L));
+            assertEquals(1, clock.advance(75_017_000_000L));
+            assertEquals(7, clock.advance(76_017_000_000L));
+        }
+    }
+
+    @Test public void tapsHitTheRenderedDeviceEdgeAtItsOwnDepthInBothLandscapeAspectRatios() throws Exception {
+        GameData data = new GameData(Files.readString(Path.of("assets/game/levels.json")),
+                Files.readString(Path.of("assets/game/effects.json")));
+        GameData.Level level = data.levels.stream().filter(l -> l.name.equals("4 Swipes Collector")).findFirst().get();
+        PlayWorld world = new PlayWorld(data, level, (name, volume) -> {});
+        world.start();
+        Actor glove = new Actor("glove", null, null, Pose.at(world.plane + 3, world.focusY, world.focusZ), 1, false);
+        glove.createBody(world.physics, false);
+        glove.addCollider(false, new float[] {1, 1, 4}, Pose.at(0, 0, 0), false);
+        glove.body.setTransform(glove.body.getPosition(), .32f);
+        Vec2 edge = glove.body.getWorldPoint(new Vec2(1.8f, .25f));
+        SceneCamera camera = new SceneCamera();
+        for (int[] size : new int[][] {{1280, 960}, {2520, 1080}}) {
+            camera.resize(size[0], size[1]);
+            camera.open(world);
+            Vec2 screen = new Vec2(), recovered = new Vec2();
+            assertTrue(camera.project(glove.depth(), edge.y, -edge.x, screen));
+            assertTrue(camera.intersect(screen.x, screen.y, glove.depth(), recovered));
+            assertEquals(edge.x, recovered.x, .002f);
+            assertEquals(edge.y, recovered.y, .002f);
+            assertSame(glove, GameInput.hitBody(Collections.singletonList(glove), camera, screen.x, screen.y));
+            Vec2 outside = glove.body.getWorldPoint(new Vec2(2.3f, 0));
+            assertTrue(camera.project(glove.depth(), outside.y, -outside.x, screen));
+            assertNull(GameInput.hitBody(Collections.singletonList(glove), camera, screen.x, screen.y));
+        }
+    }
+
+    @Test public void swipePicksTheFirstVisibleSurfaceAndPreservesTheWorldContactPoint() throws Exception {
+        GameData data = new GameData(Files.readString(Path.of("assets/game/levels.json")),
+                Files.readString(Path.of("assets/game/effects.json")));
+        PlayWorld w = new PlayWorld(data, data.levels.get(0), (name, volume) -> {});
+        w.start();
+        Actor near = pickBox(w, w.plane + 1), far = pickBox(w, w.plane - 1);
+        Actor[] limbs = new Actor[15];
+        limbs[8] = far;
+        limbs[9] = near;
+        LimbPicker picker = new LimbPicker();
+        SceneCamera camera = new SceneCamera();
+        camera.resize(1080, 540);
+        camera.open(w);
+        Vec2 center = new Vec2(), left = new Vec2(), right = new Vec2();
+        assertTrue(camera.project(near.depth(), near.y(), near.z(), center));
+        assertSame(near, picker.firstHit(limbs, camera, 15,
+                center.x - 9, center.y, center.x - 120, center.y, left));
+        assertSame(near, picker.firstHit(limbs, camera, 15,
+                center.x + 9, center.y, center.x + 120, center.y, right));
+        assertTrue(left.x < -near.z());
+        assertTrue(right.x > -near.z());
+
+        Vec2 crossing = new Vec2();
+        assertSame(near, picker.firstHit(limbs, camera, 15,
+                center.x - 100, center.y, center.x + 140, center.y, crossing));
+        assertTrue(crossing.x < left.x);
+        assertNull(picker.firstHit(limbs, camera, 15,
+                center.x - 385, center.y, center.x + 150, center.y, crossing));
+        limbs[0] = far;
+        assertSame(far, picker.firstHit(limbs, camera, 15,
+                center.x, center.y, center.x, center.y, crossing));
+
+        assertNotNull(picker.firstHit(w.doll.byId, camera, w.distance, 450, 272, 174, 153, crossing));
+        assertNull(picker.firstHit(w.doll.byId, camera, w.distance, 400, 272, 124, 153, crossing));
+    }
+
+    private Actor pickBox(PlayWorld w, float depth) {
+        Actor part = new Actor("body", null, null, Pose.at(depth, w.focusY, w.focusZ), 1, true);
+        part.createBody(w.physics, false);
+        part.addCollider(false, new float[] {.5f, .8f, .8f}, Pose.at(0, 0, 0), false);
+        return part;
+    }
+}

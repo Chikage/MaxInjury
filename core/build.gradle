@@ -1,0 +1,18 @@
+plugins { id 'java-library' }
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_11
+    targetCompatibility = JavaVersion.VERSION_11
+}
+
+dependencies {
+    api "com.badlogicgames.gdx:gdx:${rootProject.gdxVersion}"
+    implementation "com.badlogicgames.gdx:gdx-freetype:${rootProject.gdxVersion}"
+    implementation 'org.jbox2d:jbox2d-library:2.2.1.1'
+    // Android supplies org.json. Use the same portable API in the tests and iOS build.
+    compileOnly 'org.json:json:20240303'
+    testImplementation 'org.json:json:20240303'
+    testImplementation 'junit:junit:4.13.2'
+}
+
+test { workingDir rootProject.projectDir }

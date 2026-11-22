@@ -1,0 +1,30 @@
+<config>
+    <executableName>MaxInjury</executableName>
+    <mainClass>icu.ringona.maxinjury.IOSLauncher</mainClass>
+    <os>ios</os>
+    <target>ios</target>
+    <iosInfoPList>Info.plist.xml</iosInfoPList>
+    <treeShaker>conservative</treeShaker>
+    <resources>
+        <resource>
+            <directory>../assets</directory>
+            <skipPngCrush>true</skipPngCrush>
+        </resource>
+        <resource>
+            <directory>data</directory>
+        </resource>
+    </resources>
+    <libs>
+        <lib>z</lib>
+    </libs>
+    <frameworks>
+        <framework>UIKit</framework>
+        <framework>QuartzCore</framework>
+        <framework>CoreGraphics</framework>
+        <framework>CoreMotion</framework>
+        <framework>OpenAL</framework>
+        <framework>AudioToolbox</framework>
+        <framework>AVFoundation</framework>
+        <framework>GameController</framework>
+    </frameworks>
+</config>
