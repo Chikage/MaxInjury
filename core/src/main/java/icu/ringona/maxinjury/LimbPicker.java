@@ -16,8 +16,9 @@ final class LimbPicker {
     private final Vector3 extent = new Vector3(), low = new Vector3(), surface = new Vector3();
     private final BoundingBox box = new BoundingBox();
 
-    Actor firstHit(Actor[] limbs, SceneCamera camera, float cameraDistance,
+    Actor firstHit(Actor[] limbs, SceneCamera camera,
                    float startX, float startY, float endX, float endY, Vec2 worldHit) {
+        float cameraDistance = camera.followDistance;
         float dx = endX - startX, dy = endY - startY;
         float length = (float) Math.hypot(dx, dy) * 320 / camera.height;
         float reach = length == 0 ? 0 : PlayWorld.swipeReach(length) / length;
@@ -32,20 +33,20 @@ final class LimbPicker {
             for (int sample = 0; sample < samples; sample++) {
                 float fraction = sample / 9f * reach;
                 camera.screenRay(startX + dx * fraction, startY + dy * fraction, viewRay);
-                Actor first = closestOnRay(limbs, scale, padding, worldHit);
+                Actor first = closestOnRay(limbs, scale, padding, camera.interpolation, worldHit);
                 if (first != null) return first;
             }
         }
         return null;
     }
 
-    private Actor closestOnRay(Actor[] limbs, float scale, float padding, Vec2 worldHit) {
+    private Actor closestOnRay(Actor[] limbs, float scale, float padding, float interpolation, Vec2 worldHit) {
         Actor closest = null;
         float closestSquared = 200f * 200f;
         for (int id : SWIPE_BODIES) {
             Actor limb = limbs[id];
             if (limb == null || !limb.visible) continue;
-            limb.matrix(model.val, 1);
+            limb.matrix(model.val, 1, interpolation);
             localRay.set(viewRay).mul(inverse.set(model).inv());
             float[] size = limb.limbBounds;
             extent.set(size[0], size[1], size[2]).scl(.5f * scale);
@@ -64,6 +65,7 @@ final class LimbPicker {
                 closestSquared = squared;
                 closest = limb;
                 worldHit.set(-surface.z, surface.y);
+                limb.toPhysicsPoint(worldHit, interpolation);
                 // A torso hit takes priority even when a nearer extremity overlaps it.
                 if (id == 0) return closest;
             }

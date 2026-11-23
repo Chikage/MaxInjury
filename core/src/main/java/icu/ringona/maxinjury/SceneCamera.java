@@ -1,5 +1,6 @@
 package icu.ringona.maxinjury;
 
+import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Matrix4;
 import com.badlogic.gdx.math.Vector3;
 import com.badlogic.gdx.math.collision.Ray;
@@ -14,6 +15,7 @@ final class SceneCamera {
     private final Matrix4 view = new Matrix4(), inverse = new Matrix4();
     private final Vector3 eye = new Vector3(), target = new Vector3();
     float eyeX, eyeY, eyeZ;
+    float interpolation = 1, followDistance;
     private float dirX, dirY, dirZ;
 
     void open(PlayWorld world) {
@@ -38,17 +40,33 @@ final class SceneCamera {
     }
 
     void update(PlayWorld w) {
+        update(w, 1);
+    }
+
+    void update(PlayWorld w, float interpolation) {
+        this.interpolation = interpolation;
+        followDistance = w.distance;
         if (w.overview()) {
             eye.set(eyeX, eyeY, eyeZ);
             target.set(eye).add(dirX, dirY, dirZ);
         } else {
-            float y = Math.max(2, w.focusY);
-            eye.set(w.plane + w.distance, y + 0.65f, w.focusZ);
-            target.set(w.plane, y, w.focusZ);
+            float y = w.focusY, z = w.focusZ;
+            if (interpolation < 1) {
+                y = MathUtils.lerp(w.previousFocusY, y, interpolation);
+                z = MathUtils.lerp(w.previousFocusZ, z, interpolation);
+                followDistance = MathUtils.lerp(w.previousDistance, followDistance, interpolation);
+            }
+            y = Math.max(2, y);
+            eye.set(w.plane + followDistance, y + 0.65f, z);
+            target.set(w.plane, y, z);
         }
         view.setToLookAt(eye, target, Vector3.Y);
         combined.setToProjection(0.1f, 1600, FIELD_OF_VIEW, (float) width / height).mul(view);
         inverse.set(combined).inv();
+    }
+
+    boolean project(Actor actor, Vec2 result) {
+        return project(actor.depth(), actor.renderY(interpolation), actor.renderZ(interpolation), result);
     }
 
     boolean project(float x, float y, float z, Vec2 result) {

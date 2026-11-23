@@ -43,6 +43,7 @@ final class PlayWorld implements ContactListener {
     final GameData.Level level;
     final World physics;
     final List<Actor> actors = new ArrayList<>(), devices = new ArrayList<>();
+    private final List<Actor> movingActors = new ArrayList<>();
     final Ragdoll doll;
     final Effects effects;
     final float plane, spawnZ;
@@ -62,6 +63,7 @@ final class PlayWorld implements ContactListener {
     float gauge, weightless, time;
     private float nextExhaust, flameClock, nextBurnEffect;
     float focusY, focusZ, distance;
+    float previousFocusY, previousFocusZ, previousDistance;
     Actor goal, dragged;
     private final Vec2 dragTarget = new Vec2(), force = new Vec2();
     private final Map<Contact, Hit> fresh = new IdentityHashMap<>();
@@ -116,11 +118,13 @@ final class PlayWorld implements ContactListener {
                     physics.createJoint(pin);
                     actor.body.setGravityScale(0);
                 }
+                if (actor.body.getType() != BodyType.STATIC) movingActors.add(actor);
             }
             if (p.kind.equals("goal")) goal = actor;
             if (DEVICES.contains(p.kind)) devices.add(actor);
         }
         actors.addAll(doll.limbs);
+        movingActors.addAll(doll.limbs);
         swipes = level.swipes;
         powered = level.firstPower;
         pickups = new PickupSweep(physics, doll.limbs,
@@ -294,7 +298,6 @@ final class PlayWorld implements ContactListener {
                     break;
                 case "jetpack":
                     jetpack.collect();
-                    audio.play("sound_jet", 0.72f);
                     break;
                 case "glass":
                     brokenPanes++;
@@ -526,6 +529,10 @@ final class PlayWorld implements ContactListener {
 
     void step(float tiltAngle) {
         if (state != State.PLAYING && state != State.ARMED) return;
+        for (Actor actor : movingActors) actor.capturePose();
+        previousFocusY = focusY;
+        previousFocusZ = focusZ;
+        previousDistance = distance;
         time += STEP;
         // 0xc35f4..0xc3988: fade each limb on simulation time, not on rendered frames.
         for (Actor limb : doll.limbs) limb.injuryRed = Math.max(0, limb.injuryRed - 0.8f * STEP);

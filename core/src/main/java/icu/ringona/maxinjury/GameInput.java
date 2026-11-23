@@ -115,7 +115,7 @@ final class GameInput extends InputAdapter {
             else if (device == null && w.canSwipe()) {
                 SceneCamera camera = game.renderer.camera;
                 trail.record(x, y, eventMillis());
-                Actor picked = picker.firstHit(w.doll.byId, camera, w.distance, startX, startY, x, y, swipeHit);
+                Actor picked = picker.firstHit(w.doll.byId, camera, startX, startY, x, y, swipeHit);
                 if (picked == null && w.dragged != null) {
                     picked = w.dragged;
                     picked.body.getWorldPointToOut(dragLocal, swipeHit);
@@ -170,7 +170,7 @@ final class GameInput extends InputAdapter {
             }
             game.ui.build();
         } else if (!w.overview()) {
-            if (w.canSwipe()) limb = picker.firstHit(w.doll.byId, c, w.distance, startX, startY, startX, startY, swipeHit);
+            if (w.canSwipe()) limb = picker.firstHit(w.doll.byId, c, startX, startY, startX, startY, swipeHit);
             // A tap can activate an overlapping device while a swipe can still throw the limb.
             tappedDevice = hitBody(w.devices, c, startX, startY);
             if (limb == null) device = tappedDevice;
@@ -191,8 +191,9 @@ final class GameInput extends InputAdapter {
         Vec2 hit = new Vec2(), screen = new Vec2();
         for (Actor actor : list) {
             if (!actor.visible || actor.body == null || !c.intersect(screenX, screenY, actor.depth(), hit)) continue;
+            actor.toPhysicsPoint(hit, c.interpolation);
             for (Fixture f = actor.body.getFixtureList(); f != null; f = f.getNext()) {
-                if (f.testPoint(hit) && c.project(actor.depth(), actor.y(), actor.z(), screen)) {
+                if (f.testPoint(hit) && c.project(actor, screen)) {
                     float gap = (float) Math.hypot(screenX - screen.x, screenY - screen.y);
                     if (gap < distance) { distance = gap; closest = actor; }
                     break;
@@ -205,7 +206,7 @@ final class GameInput extends InputAdapter {
     private Actor nearest(Iterable<Actor> list, float limit) {
         Actor best = null;
         for (Actor a : list) {
-            if (!a.visible || !game.renderer.camera.project(a.depth(), a.y(), a.z(), screen))
+            if (!a.visible || !game.renderer.camera.project(a, screen))
                 continue;
             float gap = (float) Math.hypot(startX - screen.x, startY - screen.y);
             if (gap < limit) {
@@ -239,7 +240,7 @@ final class GameInput extends InputAdapter {
             c.update(w);
         } else if (device != null
                 && Math.hypot(dx, dy) > pixels(6)
-                && c.project(device.depth(), device.y(), device.z(), screen)) {
+                && c.project(device, screen)) {
             float a = (float) Math.atan2(screen.y - startY, startX - screen.x),
                     b = (float) Math.atan2(screen.y - y, x - screen.x);
             float rotation =
@@ -253,7 +254,9 @@ final class GameInput extends InputAdapter {
             if (limb != null && c.intersect(x, y, w.plane, hit)) {
                 boolean armed = w.state == PlayWorld.State.ARMED;
                 if (w.dragged != limb) {
-                    if (!c.intersect(previousX, previousY, limb.depth(), swipeHit)) swipeHit.set(limb.body.getWorldCenter());
+                    if (c.intersect(previousX, previousY, limb.depth(), swipeHit))
+                        limb.toPhysicsPoint(swipeHit, c.interpolation);
+                    else swipeHit.set(limb.body.getWorldCenter());
                     limb.body.getLocalPointToOut(swipeHit, dragLocal);
                 }
                 w.drag(limb, hit.x, hit.y);
@@ -269,7 +272,7 @@ final class GameInput extends InputAdapter {
                 dy = y - previousY,
                 limit = Math.max(pixels(12), game.renderer.camera.height * 0.045f);
         for (Actor a : w.doll.limbs) {
-            if (!game.renderer.camera.project(a.depth(), a.y(), a.z(), screen)) continue;
+            if (!game.renderer.camera.project(a, screen)) continue;
             float t =
                     Pose.clamp(
                             ((screen.x - previousX) * dx + (screen.y - previousY) * dy)

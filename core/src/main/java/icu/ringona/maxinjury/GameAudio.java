@@ -8,6 +8,8 @@ import java.util.Map;
 final class GameAudio implements PlayWorld.Audio {
     private final Map<String, Sound> samples = new HashMap<>();
     private final Map<String, Long> voices = new HashMap<>();
+    private final Sound jetpack;
+    private long jetpackVoice = -1;
     boolean muted;
 
     GameAudio() {
@@ -15,6 +17,7 @@ final class GameAudio implements PlayWorld.Audio {
         for (String line : Gdx.files.internal("game/audio.txt").readString("UTF-8").split("\\s+")) {
             if (!line.isEmpty()) samples.put(line, Gdx.audio.newSound(Gdx.files.internal("game/" + line + ".wav")));
         }
+        jetpack = samples.get("sound_jet");
     }
 
     @Override public void play(String name, float volume) {
@@ -28,9 +31,19 @@ final class GameAudio implements PlayWorld.Audio {
         else voices.remove(name);
     }
 
+    void setJetpackRunning(boolean running) {
+        if (running && !muted) {
+            if (jetpackVoice < 0) jetpackVoice = jetpack.loop(0.72f);
+        } else if (jetpackVoice >= 0) {
+            jetpack.stop(jetpackVoice);
+            jetpackVoice = -1;
+        }
+    }
+
     void stop() {
         for (Sound sound : samples.values()) sound.stop();
         voices.clear();
+        jetpackVoice = -1;
     }
 
     void close() {

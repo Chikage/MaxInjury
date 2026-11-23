@@ -17,6 +17,8 @@ import java.util.UUID;
 
 /** Both launchers run this game loop. Only sensor acquisition and OS lifecycle are native. */
 public final class MaxInjuryGame extends ApplicationAdapter {
+    public static final int TARGET_RENDER_FPS = 120;
+
     enum Screen { HOME, OPTIONS, MODES, LEVELS, GAME, EDITOR }
 
     final MotionSource motion;
@@ -72,6 +74,7 @@ public final class MaxInjuryGame extends ApplicationAdapter {
 
     @Override public void render() {
         PlayWorld.State before = world == null ? null : world.state;
+        float interpolation = 1;
         if (active && screen == Screen.GAME && world != null &&
                 (world.state == PlayWorld.State.PLAYING || world.state == PlayWorld.State.ARMED)) {
             int steps = clock.advance(TimeUtils.nanoTime());
@@ -79,7 +82,9 @@ public final class MaxInjuryGame extends ApplicationAdapter {
                 world.step(tiltInGame() ? tilt.angle() : 0);
                 if (world.state == PlayWorld.State.RESULTS) break;
             }
+            if (world.state != PlayWorld.State.RESULTS) interpolation = clock.interpolation();
         }
+        updateJetpackSound();
         if (world != null && before != world.state) {
             if (world.state == PlayWorld.State.RESULTS) {
                 if (!world.practice)
@@ -90,7 +95,7 @@ public final class MaxInjuryGame extends ApplicationAdapter {
             updateSensor();
         }
         boolean scene = screen == Screen.GAME || screen == Screen.EDITOR;
-        if (scene && world != null) renderer.camera.update(world);
+        if (scene && world != null) renderer.camera.update(world, interpolation);
         renderer.draw(scene ? world : null);
         ui.draw();
     }
@@ -157,12 +162,18 @@ public final class MaxInjuryGame extends ApplicationAdapter {
         ui.build();
     }
 
+    private void updateJetpackSound() {
+        audio.setJetpackRunning(active && screen == Screen.GAME && world != null &&
+                world.state == PlayWorld.State.PLAYING && world.jetpack.fuel > 0);
+    }
+
     void show(Screen next) {
         field.cancel();
         ui.closeOverlay();
         screen = next;
         clock.reset();
         if (next != Screen.GAME && next != Screen.EDITOR && !(next == Screen.OPTIONS && optionsReturn == Screen.GAME)) world = null;
+        updateJetpackSound();
         ui.build();
         updateSensor();
     }

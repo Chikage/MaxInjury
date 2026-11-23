@@ -53,6 +53,7 @@ final class Effects {
         final EffectLibrary.Sheet sheet;
         final float life;
         float age, x, y, z, vx, vy, vz, axisX, axisY, axisZ, size, opacity;
+        float previousX, previousY, previousZ, previousAxisX, previousAxisY, previousAxisZ;
         int frame;
 
         Particle(Job job) {
@@ -174,6 +175,12 @@ final class Effects {
                 continue;
             }
             EffectLibrary.Stream stream = p.job.mount.stream;
+            p.previousX = p.x;
+            p.previousY = p.y;
+            p.previousZ = p.z;
+            p.previousAxisX = p.axisX;
+            p.previousAxisY = p.axisY;
+            p.previousAxisZ = p.axisZ;
             if (stream.attached) p.mount();
             else {
                 float drag = (float) Math.exp(-stream.drag * dt);

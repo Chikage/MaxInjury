@@ -98,6 +98,7 @@ public final class IOSLauncher extends IOSApplication.Delegate {
         config.useCompass = false;
         config.hideHomeIndicator = true;
         config.hdpiMode = HdpiMode.Pixels;
+        config.preferredFramesPerSecond = MaxInjuryGame.TARGET_RENDER_FPS;
         return new IOSApplication(new MaxInjuryGame(new IOSMotionSource()), config) {
             @Override protected IOSInput createInput() {
                 // The backend hardcodes English action titles in its native text-entry alert.

@@ -1,6 +1,8 @@
 package icu.ringona.maxinjury;
 
 import static org.junit.Assert.*;
+import com.badlogic.gdx.math.Matrix4;
+import com.badlogic.gdx.math.Vector3;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Collections;
@@ -36,6 +38,20 @@ public class GameInputTest {
             assertEquals(1, clock.advance(75_017_000_000L));
             assertEquals(7, clock.advance(76_017_000_000L));
         }
+    }
+
+    @Test public void highRefreshFramesInterpolateTheLastTickAndResetUsesTheCurrentPose() {
+        SimulationClock clock = new SimulationClock();
+        assertEquals(0, clock.advance(0));
+        assertEquals(0, clock.advance(8_333_333L));
+        assertEquals(1, clock.interpolation(), 0);
+        assertEquals(1, clock.advance(16_666_667L));
+        assertEquals(0, clock.interpolation(), .000001f);
+        assertEquals(0, clock.advance(25_000_000L));
+        assertEquals(.5f, clock.interpolation(), .000001f);
+        clock.reset();
+        assertEquals(0, clock.advance(75_000_000_000L));
+        assertEquals(1, clock.interpolation(), 0);
     }
 
     @Test public void tapsHitTheRenderedDeviceEdgeAtItsOwnDepthInBothLandscapeAspectRatios() throws Exception {
@@ -80,25 +96,59 @@ public class GameInputTest {
         camera.open(w);
         Vec2 center = new Vec2(), left = new Vec2(), right = new Vec2();
         assertTrue(camera.project(near.depth(), near.y(), near.z(), center));
-        assertSame(near, picker.firstHit(limbs, camera, 15,
+        assertSame(near, picker.firstHit(limbs, camera,
                 center.x - 9, center.y, center.x - 120, center.y, left));
-        assertSame(near, picker.firstHit(limbs, camera, 15,
+        assertSame(near, picker.firstHit(limbs, camera,
                 center.x + 9, center.y, center.x + 120, center.y, right));
         assertTrue(left.x < -near.z());
         assertTrue(right.x > -near.z());
 
         Vec2 crossing = new Vec2();
-        assertSame(near, picker.firstHit(limbs, camera, 15,
+        assertSame(near, picker.firstHit(limbs, camera,
                 center.x - 100, center.y, center.x + 140, center.y, crossing));
         assertTrue(crossing.x < left.x);
-        assertNull(picker.firstHit(limbs, camera, 15,
+        assertNull(picker.firstHit(limbs, camera,
                 center.x - 385, center.y, center.x + 150, center.y, crossing));
         limbs[0] = far;
-        assertSame(far, picker.firstHit(limbs, camera, 15,
+        assertSame(far, picker.firstHit(limbs, camera,
                 center.x, center.y, center.x, center.y, crossing));
 
-        assertNotNull(picker.firstHit(w.doll.byId, camera, w.distance, 450, 272, 174, 153, crossing));
-        assertNull(picker.firstHit(w.doll.byId, camera, w.distance, 400, 272, 124, 153, crossing));
+        assertNotNull(picker.firstHit(w.doll.byId, camera, 450, 272, 174, 153, crossing));
+        assertNull(picker.firstHit(w.doll.byId, camera, 400, 272, 124, 153, crossing));
+    }
+
+    @Test public void picksTheDisplayedPoseAndAppliesTheHitAtTheSameLocalPoint() throws Exception {
+        GameData data = new GameData(Files.readString(Path.of("assets/game/levels.json")),
+                Files.readString(Path.of("assets/game/effects.json")));
+        PlayWorld world = new PlayWorld(data, data.levels.get(0), (name, volume) -> {});
+        world.start();
+        world.step(0);
+        Actor limb = pickBox(world, world.plane);
+        limb.body.setTransform(new Vec2(-world.focusZ - 5, world.focusY), (float) Math.toRadians(170));
+        limb.capturePose();
+        limb.body.setTransform(new Vec2(-world.focusZ + 5, world.focusY), (float) Math.toRadians(-170));
+
+        SceneCamera camera = new SceneCamera();
+        camera.resize(1080, 540);
+        camera.open(world);
+        camera.update(world, .5f);
+        Vec2 screen = new Vec2(), hit = new Vec2();
+        assertTrue(camera.project(limb, screen));
+        assertSame(limb, GameInput.hitBody(Collections.singletonList(limb), camera, screen.x, screen.y));
+        Actor[] limbs = new Actor[15];
+        limbs[0] = limb;
+        assertSame(limb, new LimbPicker().firstHit(limbs, camera, screen.x, screen.y, screen.x, screen.y, hit));
+
+        Matrix4 model = new Matrix4();
+        limb.matrix(model.val, 1, .5f);
+        Vector3 surface = new Vector3(0, .1f, .2f).mul(model);
+        assertEquals(world.focusY - .1f, surface.y, .0001f);
+        assertEquals(world.focusZ - .2f, surface.z, .0001f);
+        hit.set(-surface.z, surface.y);
+        limb.toPhysicsPoint(hit, .5f);
+        Vec2 expected = limb.body.getWorldPoint(new Vec2(-.2f, .1f));
+        assertEquals(expected.x, hit.x, .001f);
+        assertEquals(expected.y, hit.y, .001f);
     }
 
     private Actor pickBox(PlayWorld w, float depth) {

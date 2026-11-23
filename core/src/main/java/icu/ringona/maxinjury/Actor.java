@@ -1,5 +1,6 @@
 package icu.ringona.maxinjury;
 
+import com.badlogic.gdx.math.MathUtils;
 import org.jbox2d.collision.shapes.CircleShape;
 import org.jbox2d.collision.shapes.PolygonShape;
 import org.jbox2d.collision.shapes.Shape;
@@ -17,6 +18,8 @@ final class Actor {
     float lastFire = -10, fuse = -1;
     float injuryRed;
     int blastPulses;
+    private float previousY, previousZ, previousAngle;
+    private boolean hasPreviousPose;
 
     Actor(String kind, String mesh, String texture, Pose pose, float scale, boolean limb) {
         this.kind = kind;
@@ -41,6 +44,40 @@ final class Actor {
 
     float angle() {
         return body == null ? 0 : body.getAngle();
+    }
+
+    void capturePose() {
+        previousY = y();
+        previousZ = z();
+        previousAngle = angle();
+        hasPreviousPose = true;
+    }
+
+    float renderY(float interpolation) {
+        float y = y();
+        return hasPreviousPose && interpolation < 1 ? MathUtils.lerp(previousY, y, interpolation) : y;
+    }
+
+    float renderZ(float interpolation) {
+        float z = z();
+        return hasPreviousPose && interpolation < 1 ? MathUtils.lerp(previousZ, z, interpolation) : z;
+    }
+
+    private float renderAngle(float interpolation) {
+        float current = angle();
+        if (!hasPreviousPose || interpolation >= 1) return current;
+        float turn = current - previousAngle;
+        if (Math.abs(turn) > Math.PI) turn = (float) Math.IEEEremainder(turn, 2 * Math.PI);
+        return previousAngle + turn * interpolation;
+    }
+
+    // Keep the point on the same part of the body when applying a hit to the current physics pose.
+    void toPhysicsPoint(Vec2 point, float interpolation) {
+        if (!hasPreviousPose || interpolation >= 1) return;
+        float u = point.x + renderZ(interpolation), v = point.y - renderY(interpolation);
+        float turn = angle() - renderAngle(interpolation);
+        float c = (float) Math.cos(turn), s = (float) Math.sin(turn);
+        point.set(-z() + c * u - s * v, y() + s * u + c * v);
     }
 
     void createBody(World world, boolean movable) {
@@ -109,10 +146,10 @@ final class Actor {
         if (mass > 0 && strength > 0) injuryRed = Math.min(1, injuryRed + strength / mass);
     }
 
-    // GL and emitters share the same rigid transform, including the mesh's original depth.
-    void matrix(float[] out, float drawScale) {
+    // Draw and pick the same interpolated rigid transform, including the original mesh depth.
+    void matrix(float[] out, float drawScale, float interpolation) {
         float[] m = pose.m;
-        float a = angle(), c = (float) Math.cos(a), s = (float) Math.sin(a);
+        float a = renderAngle(interpolation), c = (float) Math.cos(a), s = (float) Math.sin(a);
         for (int i = 0; i < 3; i++) {
             int src = 3 * i, dst = 4 * i;
             out[dst] = drawScale * m[src];
@@ -121,8 +158,8 @@ final class Actor {
             out[dst + 3] = 0;
         }
         out[12] = depth();
-        out[13] = y();
-        out[14] = z();
+        out[13] = renderY(interpolation);
+        out[14] = renderZ(interpolation);
         out[15] = 1;
     }
 }

@@ -4,6 +4,7 @@ package icu.ringona.maxinjury;
 final class SimulationClock {
     private static final long SECOND = 1_000_000_000L;
     private long previous = -1, remainder;
+    private boolean stepped;
 
     int advance(long now) {
         if (previous < 0) {
@@ -15,11 +16,17 @@ final class SimulationClock {
         remainder += elapsed * 60;
         int steps = (int) (remainder / SECOND);
         remainder %= SECOND;
+        stepped |= steps > 0;
         return steps;
+    }
+
+    float interpolation() {
+        return stepped ? remainder / (float) SECOND : 1;
     }
 
     void reset() {
         previous = -1;
         remainder = 0;
+        stepped = false;
     }
 }

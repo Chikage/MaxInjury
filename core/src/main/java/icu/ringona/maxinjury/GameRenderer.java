@@ -56,7 +56,7 @@ final class GameRenderer {
                 if (culling) gl.glEnable(GL20.GL_CULL_FACE);
                 else gl.glDisable(GL20.GL_CULL_FACE);
             }
-            actor.matrix(model.val, actor.scale);
+            actor.matrix(model.val, actor.scale, camera.interpolation);
             shader.setUniformMatrix("model", model);
             shader.setUniformf("lit", actor.limb ? 1f : 0f);
             shader.setUniformf("injuryRed", actor.injuryRed);
