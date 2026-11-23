@@ -9,7 +9,10 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class Ragdoll {
-    static final int MIN_WEIGHT_PERCENT = 20, DEFAULT_WEIGHT_PERCENT = 100, MAX_WEIGHT_PERCENT = 500;
+    static final int MIN_WEIGHT_PERCENT = 50, DEFAULT_WEIGHT_PERCENT = 100, MAX_WEIGHT_PERCENT = 150;
+    // At a displayed 100%, each limb uses 75% of its authored mass.
+    private static final int BASE_MASS_PERCENT = 75;
+    static final int BASIS_POINTS_PER_UNIT = 10_000;
     private static final Pose UPRIGHT = Pose.at(0, 0, 0);
     // Two original 1.1.1 idle captures put the hands near the hips, zero to eleven degrees
     // behind the shoulder in side view. Use one relaxed pose for the planar model.
@@ -23,7 +26,7 @@ final class Ragdoll {
     private final Pose spawn;
     private final Vec2 impulse = new Vec2();
     private boolean dynamic;
-    private int weightPercent = DEFAULT_WEIGHT_PERCENT;
+    private int weightPercent;
 
     Ragdoll(World world, Pose spawn, JSONObject sizes) {
         this.world = world;
@@ -108,6 +111,7 @@ final class Ragdoll {
             connect(lower, foot, lx, footY + footH / 2, lz, 0.85f, true);
         }
         for (Actor part : limbs) part.body.setType(BodyType.KINEMATIC);
+        setWeightPercent(DEFAULT_WEIGHT_PERCENT);
     }
 
     static int clampWeightPercent(int percent) {
@@ -116,7 +120,9 @@ final class Ragdoll {
 
     int weightPercent() { return weightPercent; }
 
-    float weightScale() { return weightPercent / 100f; }
+    int weightBasisPoints() { return weightPercent * BASE_MASS_PERCENT; }
+
+    float weightScale() { return (float) weightBasisPoints() / BASIS_POINTS_PER_UNIT; }
 
     void setWeightPercent(int percent) {
         percent = clampWeightPercent(percent);

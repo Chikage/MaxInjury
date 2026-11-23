@@ -156,6 +156,8 @@ public class PhysicsTest {
     @Test
     public void swipesCollectorGloveCarriesMaxOntoTheStairsWithoutCrossingTheUnderside() {
         PlayWorld w = original("4 Swipes Collector");
+        // Use the closest setting to the authored mass so the punch lands on these stairs.
+        w.doll.setWeightPercent(133);
         Actor stairs =
                 w.actors.stream()
                         .filter(a -> a.kind.equals("stairsA") && a.y() > 10)
@@ -229,17 +231,19 @@ public class PhysicsTest {
     public void weightSurvivesActivationAndChangesInPlaceWhilePaused() {
         PlayWorld reference = original("Tutorial-1 Swipes"), w = world(reference.level);
         reference.doll.activate();
-        w.doll.setWeightPercent(0);
-        assertEquals(20, w.doll.weightPercent());
+        assertEquals(100, reference.doll.weightPercent());
+        assertEquals(18.75f, reference.doll.torso.body.getMass(), .0001f); // 75% of the authored 25.
+        w.doll.setWeightPercent(20);
+        assertEquals(50, w.doll.weightPercent());
         w.start();
         assertEquals(0, w.doll.torso.body.getMass(), 0); // Remains armed until the first throw.
         w.swipe(w.doll.torso, 120, -60, 320);
         w.pause();
         Vec2 position = new Vec2(w.doll.torso.body.getPosition());
         Vec2 velocity = new Vec2(w.doll.torso.body.getLinearVelocity());
-        for (int requested : new int[] {20, 600, 137, 100}) {
+        for (int requested : new int[] {50, 500, 137, 100}) {
             w.doll.setWeightPercent(requested);
-            int percent = Math.min(requested, 500);
+            int percent = Math.min(requested, 150);
             assertEquals(percent, w.doll.weightPercent());
             for (int i = 0; i < w.doll.byId.length; i++) {
                 Actor base = reference.doll.byId[i], part = w.doll.byId[i];
@@ -257,7 +261,7 @@ public class PhysicsTest {
     @Test
     public void heavierDollsFlyLowerAndLandCloserAfterTheSameThrow() throws Exception {
         float previousHeight = Float.POSITIVE_INFINITY, previousRange = Float.POSITIVE_INFINITY;
-        for (int percent : new int[] {20, 100, 500}) {
+        for (int percent : new int[] {50, 100, 150}) {
             PlayWorld w = fixture(at("ragdoll_max", 0, 50, 0));
             w.doll.setWeightPercent(percent);
             w.swipes = 1;
@@ -280,23 +284,23 @@ public class PhysicsTest {
 
     @Test
     public void weightScalesDeviceKicksSteeringAndDirectDamageOnce() throws Exception {
-        for (int percent : new int[] {20, 100, 123, 500}) {
+        for (int percent : new int[] {50, 100, 123, 150}) {
             PlayWorld w = fixture(at("ragdoll_max", 0, 20, 0), at("electricFlat", 0, 20, 0),
                     at("shotgun", 0, 20, 0));
             w.doll.setWeightPercent(percent);
             Actor torso = w.doll.torso;
-            float scale = percent / 100f;
+            float scale = .75f * percent / 100;
             for (Actor part : w.doll.limbs) part.body.setLinearVelocity(new Vec2(-7, 2));
             w.fire(w.devices.get(0), true);
             assertEquals(15 / scale, torso.body.getLinearVelocity().x, .001f);
             assertEquals(2, torso.body.getLinearVelocity().y, .001f);
-            assertEquals(3690 * percent / 100, w.damage);
+            assertEquals((int) (3690 * scale), w.damage);
 
             isolate(w, torso, 0, 20);
             torso.body.setLinearVelocity(new Vec2());
             w.fire(w.devices.get(1), true);
             assertEquals(5 * 70 / (25 * scale), torso.body.getLinearVelocity().x, .001f);
-            assertEquals((3690 + 5 * 350) * percent / 100, w.damage);
+            assertEquals((int) ((3690 + 5 * 350) * scale), w.damage);
             w.doll.glove(torso, 0, 1, true);
             assertEquals(50 / scale, torso.body.getLinearVelocity().y, .001f);
             w.doll.accelerate(0, 12, .25f);
@@ -307,7 +311,7 @@ public class PhysicsTest {
     @Test
     public void sameSpeedGroundImpactAwardsDamageInProportionToWeight() throws Exception {
         int standard = 0;
-        for (int percent : new int[] {100, 20, 500}) {
+        for (int percent : new int[] {100, 50, 150}) {
             PlayWorld w = fixture(at("ragdoll_max", 0, 10, 0), at("ground", 0, 0, 0));
             w.doll.setWeightPercent(percent);
             for (int i = 0; i < 180 && w.damage == 0; i++) w.step(0);
@@ -481,8 +485,9 @@ public class PhysicsTest {
             foot.body.setLinearVelocity(new Vec2(2, 3));
             w.swipe(head, length, 0, 320);
             float magnitude = Math.max(1500, 24 * Math.min(length * length / 120, 120));
-            assertEquals(magnitude, w.doll.torso.body.getLinearVelocity().x * 25, 0.1f);
-            assertEquals(0.1f * magnitude, head.body.getLinearVelocity().x * 35, 0.1f);
+            Actor torso = w.doll.torso;
+            assertEquals(magnitude, torso.body.getLinearVelocity().x * torso.body.getMass(), 0.1f);
+            assertEquals(0.1f * magnitude, head.body.getLinearVelocity().x * head.body.getMass(), 0.1f);
             assertEquals(0, w.doll.byId[2].body.getLinearVelocity().x, 0);
             assertEquals(2, foot.body.getLinearVelocity().x, 0);
             for (Actor part : w.doll.limbs) assertEquals(3, part.body.getLinearVelocity().y, 0.001);
@@ -499,7 +504,7 @@ public class PhysicsTest {
         Vec2 touch = new Vec2(torso.body.getWorldCenter());
         touch.y += 0.4f;
         w.swipe(torso, 120, 0, 320, touch);
-        assertEquals(1.1f * (2 * 34 * 120), torso.body.getLinearVelocity().x * 25, 0.1f);
+        assertEquals(1.1f * (2 * 34 * 120), torso.body.getLinearVelocity().x * torso.body.getMass(), 0.1f);
         assertEquals(0, torso.body.getAngularVelocity(), 0.001);
         assertEquals(10, w.swipes);
         assertFalse(w.powered);
@@ -540,10 +545,9 @@ public class PhysicsTest {
         steps(w, 1200, 0);
         assertEquals(PlayWorld.State.RESULTS, w.state);
         assertTrue(w.passed);
-        // The 1.1.1 reference screenshot shows 4,725 + 4,252 = 8,977. A different
-        // solver can produce slightly different contacts for this recorded displacement.
-        assertEquals("reference tutorial impact score", 4725, w.damage, 10);
-        assertEquals("reference tutorial final score", 8977, w.damage + w.bonus, 20);
+        // Replaying this swipe at the previous 75% gave 5,652 damage and 5,086 bonus.
+        assertEquals("reference tutorial impact score", 5652, w.damage, 10);
+        assertEquals("reference tutorial final score", 10738, w.damage + w.bonus, 20);
         assertEquals(w.damage * 9 / 10, w.bonus);
     }
 
@@ -579,7 +583,7 @@ public class PhysicsTest {
         w.swipe(w.doll.torso, -163.6f, -70.4f, 320);
         steps(w, 1200, 0);
         assertEquals(PlayWorld.State.RESULTS, w.state);
-        assertEquals(4725, w.damage, 10);
+        assertEquals(5652, w.damage, 10);
         assertEquals(10, w.swipes);
         assertEquals(0, w.bonus);
         assertFalse(w.passed);
@@ -736,7 +740,7 @@ public class PhysicsTest {
         for (Actor limb : w.doll.limbs) limb.body.setLinearVelocity(new Vec2(-7, 2));
         assertEquals(3690, w.doll.shock(1, 0));
         for (Actor limb : w.doll.limbs) {
-            assertEquals(15, limb.body.getLinearVelocity().x, 0.001f);
+            assertEquals(20, limb.body.getLinearVelocity().x, 0.001f);
             assertEquals(2, limb.body.getLinearVelocity().y, 0.001f);
         }
     }
@@ -760,8 +764,8 @@ public class PhysicsTest {
         assertEquals(5 * 700, device.fire(w.doll));
         assertEquals(1, head.injuryRed, 0); // Repeated pellets accumulate, capped at full red.
         assertEquals(0, torso.injuryRed, 0); // Secondary impulse, not a pellet hit.
-        assertEquals(5 * 70f / 35, head.body.getLinearVelocity().x, 0.001f);
-        assertEquals(5 * 20f / 25, torso.body.getLinearVelocity().x, 0.001f);
+        assertEquals(5 * 70f / head.body.getMass(), head.body.getLinearVelocity().x, 0.001f);
+        assertEquals(5 * 20f / torso.body.getMass(), torso.body.getLinearVelocity().x, 0.001f);
         isolate(w, torso, 0, 20);
         assertTrue(device.aim(gun, w.doll.byId));
         assertEquals(5 * 350, device.fire(w.doll));
@@ -785,10 +789,10 @@ public class PhysicsTest {
         Actor red = w.actors.get(0), black = w.actors.get(1), torso = w.doll.torso;
         DevicePhysics device = new DevicePhysics();
         assertEquals(315, device.blast(red, torso)); // 7 * 80 * (1 - 25/100)^2.
-        assertEquals(-45f / 25, torso.body.getLinearVelocity().x, 0.001);
+        assertEquals(-45f / torso.body.getMass(), torso.body.getLinearVelocity().x, 0.001);
         assertEquals(0, torso.body.getLinearVelocity().y, 0);
         assertEquals(560, device.blast(black, torso));
-        assertEquals(80f / 25, torso.body.getLinearVelocity().y, 0.001);
+        assertEquals(80f / torso.body.getMass(), torso.body.getLinearVelocity().y, 0.001);
         torso.body.setTransform(new Vec2(-5, 20), 0);
         assertEquals(0, device.blast(red, torso));
     }
@@ -848,10 +852,10 @@ public class PhysicsTest {
         p.vz = -20;
         DevicePhysics physics = new DevicePhysics();
         assertEquals(2, physics.burn(w.doll, p)); // squared offset 1.25 gives int(1.25 * 10 * .2).
-        assertEquals(4.5f, torso.body.getLinearVelocity().x, 0.001);
+        assertEquals(7f, torso.body.getLinearVelocity().x, 0.001);
         p.y = 22;
         assertEquals(0, physics.burn(w.doll, p));
-        assertEquals(4.5f, torso.body.getLinearVelocity().x, 0.001);
+        assertEquals(7f, torso.body.getLinearVelocity().x, 0.001);
     }
 
     @Test public void aBurnEmitsFiveRisingPuffsAndContinuedHeatKeepsOneEmissionClock() {

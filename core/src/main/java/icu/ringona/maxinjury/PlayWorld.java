@@ -62,7 +62,7 @@ final class PlayWorld implements ContactListener {
     State state = State.PREVIEW;
     private State beforePause;
     int damage, swipes, bonus;
-    private int damageHundredths;
+    private int damageRemainder;
     int totalPanes;
     private int brokenPanes;
     private float lastShock = Float.NEGATIVE_INFINITY;
@@ -569,10 +569,10 @@ final class PlayWorld implements ContactListener {
     }
 
     private void award(int basePoints, float y, float z, Effects.ScoreKind kind) {
-        // Carry fractional damage across hits so repeated small burns still count at 20%.
-        long hundredths = (long) basePoints * doll.weightPercent() + damageHundredths;
-        int points = (int) (hundredths / 100);
-        damageHundredths = (int) (hundredths % 100);
+        // Keep fractional points between hits, including when the player changes weight.
+        long scaledPoints = (long) basePoints * doll.weightBasisPoints() + damageRemainder;
+        int points = (int) (scaledPoints / Ragdoll.BASIS_POINTS_PER_UNIT);
+        damageRemainder = (int) (scaledPoints % Ragdoll.BASIS_POINTS_PER_UNIT);
         if (points == 0) return;
         damage += points;
         effects.score(plane, y, z, points, kind);
