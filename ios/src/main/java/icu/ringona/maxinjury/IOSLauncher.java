@@ -99,9 +99,9 @@ public final class IOSLauncher extends IOSApplication.Delegate {
         config.hideHomeIndicator = true;
         config.hdpiMode = HdpiMode.Pixels;
         config.preferredFramesPerSecond = MaxInjuryGame.TARGET_RENDER_FPS;
-        return new IOSApplication(new MaxInjuryGame(new IOSMotionSource()), config) {
+        MaxInjuryGame game = new MaxInjuryGame(new IOSMotionSource());
+        return new IOSApplication(game, config) {
             @Override protected IOSInput createInput() {
-                // The backend hardcodes English action titles in its native text-entry alert.
                 return new DefaultIOSInput(this) {
                     @Override public void getTextInput(TextInputListener listener, String title, String text,
                             String hint, OnscreenKeyboardType type) {
@@ -112,9 +112,9 @@ public final class IOSLauncher extends IOSApplication.Delegate {
                             field.setKeyboardType(getIosInputType(type));
                             field.setSecureTextEntry(type == OnscreenKeyboardType.Password);
                         });
-                        alert.addAction(new UIAlertAction("确定", UIAlertActionStyle.Default,
+                        alert.addAction(new UIAlertAction(game.text.get("ok"), UIAlertActionStyle.Default,
                                 action -> listener.input(alert.getTextFields().first().getText())));
-                        alert.addAction(new UIAlertAction("取消", UIAlertActionStyle.Cancel,
+                        alert.addAction(new UIAlertAction(game.text.get("cancel"), UIAlertActionStyle.Cancel,
                                 action -> listener.canceled()));
                         getUIViewController().presentViewController(alert, true, null);
                     }

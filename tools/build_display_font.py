@@ -71,8 +71,9 @@ def build():
     source = TTFont(FONTS / "NotoSansSC-Regular.otf")
     cmap, outlines = source.getBestCmap(), source.getGlyphSet()
     chars = set(range(32, 127)) | set(map(ord, "撞刻黑　"))
-    for file in ("GameText.java", "GameUi.java"):
-        chars.update(ord(c) for c in (SRC / file).read_text(encoding="utf-8") if ord(c) > 127)
+    sources = [SRC / "GameText.java", SRC / "GameUi.java", *(ROOT / "assets/i18n").glob("*.properties")]
+    for file in sources:
+        chars.update(ord(c) for c in file.read_text(encoding="utf-8") if ord(c) > 127)
     mapping = {code: f"uni{code:04X}" for code in sorted(chars)}
     glyphs, metrics = {}, {}
     for code, name in [(None, ".notdef"), *mapping.items()]:

@@ -12,7 +12,7 @@
 
 ## 修改或补字
 
-修改 `GameText.java` 或 `GameUi.java` 的文案后，可在仓库根目录重新生成。日常 Gradle 构建无须安装制字工具。
+修改 `assets/i18n/` 中的文案或游戏界面所用字符后，可在仓库根目录重新生成。日常 Gradle 构建无须安装制字工具。
 
 ```sh
 python3 -m venv /tmp/crashcut-font

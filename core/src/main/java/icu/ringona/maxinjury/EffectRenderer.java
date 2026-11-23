@@ -34,12 +34,12 @@ final class EffectRenderer {
             int frameW = atlas.getWidth() / p.sheet.cols, frameH = atlas.getHeight() / p.sheet.rows;
             int srcX = (p.frame % p.sheet.cols) * frameW, srcY = (p.frame / p.sheet.cols) * frameH;
             float rotation = 0;
-            if (p.job.mount.stream.attached) {
+            if (p.job.mount.stream.aligned) {
                 float axisX = MathUtils.lerp(p.previousAxisX, p.axisX, interpolation);
                 float axisY = MathUtils.lerp(p.previousAxisY, p.axisY, interpolation);
                 float axisZ = MathUtils.lerp(p.previousAxisZ, p.axisZ, interpolation);
                 if (camera.project(x + axisX, y + axisY, z + axisZ, up)) {
-                    rotation = -(float) Math.toDegrees(Math.atan2(up.x - point.x, point.y - up.y));
+                    rotation = p.sheet.rotation(up.x - point.x, point.y - up.y);
                 }
             }
             batch.setColor(1, 1, 1, Pose.clamp(p.opacity, 0, 1));
@@ -52,12 +52,18 @@ final class EffectRenderer {
         for (Effects.Score score : fx.scores) {
             if (!camera.project(score.x, score.y, score.z, point)) continue;
             float age = Math.max(0, score.age - (1 - interpolation) * PlayWorld.STEP);
-            float y = camera.height - point.y + (18 + age * 54) * scale;
+            boolean glass = score.kind == Effects.ScoreKind.GLASS;
+            boolean electric = score.kind == Effects.ScoreKind.ELECTRIC;
+            // On a pane mounted against an electrode both awards can share the same contact.
+            float lift = glass ? 39 : 18;
+            float y = camera.height - point.y + (lift + age * 54) * scale;
             float alpha = Pose.clamp((0.86f - age) * 3, 0, 1);
-            String label = "+" + score.points;
+            String label = glass || electric ? Integer.toString(score.points) : "+" + score.points;
             font.setColor(0, 0, 0, alpha);
             font.draw(batch, label, point.x + scale, y - scale, 0, Align.center, false);
-            font.setColor(1, 0.84f, 0.27f, alpha);
+            if (glass) font.setColor(1, 0.17f, 0.15f, alpha);
+            else if (electric) font.setColor(1, 0.96f, 0.16f, alpha);
+            else font.setColor(1, 0.84f, 0.27f, alpha);
             font.draw(batch, label, point.x, y, 0, Align.center, false);
         }
         batch.end();

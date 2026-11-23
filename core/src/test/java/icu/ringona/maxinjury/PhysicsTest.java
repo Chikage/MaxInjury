@@ -102,6 +102,57 @@ public class PhysicsTest {
         return new Vec2(-pose.point(2, 0, y, z), pose.point(1, 0, y, z));
     }
 
+    @Test public void originalRampSectionsShareTheirVisibleSurfaceWithTheSolver() throws Exception {
+        int courses = 0, points = 0;
+        for (GameData.Level l : data.levels) {
+            if (l.slope.length == 0) continue;
+            courses++;
+            points += l.slope.length;
+            PlayWorld w = world(l);
+            for (int i = 1; i < l.slope.length; i++) {
+                float[] a = l.slope[i - 1], b = l.slope[i];
+                Vec2 center = new Vec2(-(a[2] + b[2]) / 2, (a[1] + b[1]) / 2);
+                Vec2 normal = new Vec2(a[1] - b[1], a[2] - b[2]);
+                normal.normalize();
+                Vec2 hit = new Vec2(Float.NaN, Float.NaN);
+                w.physics.raycast((f, p, n, fraction) -> {
+                    Actor actor = (Actor) f.getBody().getUserData();
+                    if (actor == null || !actor.kind.equals("slope")) return -1;
+                    hit.set(p);
+                    return fraction;
+                }, center.add(normal), center.sub(normal));
+                int topA = (i - 1) * 12 * 8, topB = topA + 2 * 8;
+                assertEquals(l.name, -(w.slope.vertices[topA + 2] + w.slope.vertices[topB + 2]) / 2, hit.x, .003);
+                assertEquals(l.name, (w.slope.vertices[topA + 1] + w.slope.vertices[topB + 1]) / 2, hit.y, .003);
+                assertEquals(l.name, 10, w.slope.vertices[topA] - w.slope.vertices[topA + 8], .001);
+            }
+        }
+        assertEquals(12, courses);
+        assertEquals(175, points);
+
+        GameData.Level level = original("1 A Gentle Intro").level.copy();
+        level.objects.clear();
+        level.objects.add(at("ragdoll_max", 0, 8, 5));
+        level.swipes = 0;
+        PlayWorld w = world(level);
+        w.start();
+        for (Actor part : w.doll.limbs) part.body.setLinearVelocity(new Vec2(-4, 0));
+        boolean landed = false;
+        for (int step = 0; step < 85; step++) {
+            w.step(0);
+            for (Actor limb : w.doll.limbs) {
+                for (ContactEdge e = limb.body.getContactList(); e != null; e = e.next) {
+                    Actor other = (Actor) e.other.getUserData();
+                    if (other != null && other.kind.equals("slope") && e.contact.isTouching()) landed = true;
+                }
+            }
+        }
+        assertTrue("Max made contact with the ramp", landed);
+        assertTrue("Max moved downhill on the ramp", w.doll.torso.z() > 8 && w.doll.torso.y() > 2);
+        assertEquals(0, data.blank.slope.length);
+        assertArrayEquals(data.blank.eye, data.blank.introEye, 0);
+    }
+
     @Test
     public void swipesCollectorGloveCarriesMaxOntoTheStairsWithoutCrossingTheUnderside() {
         PlayWorld w = original("4 Swipes Collector");
@@ -171,6 +222,98 @@ public class PhysicsTest {
             assertEquals(initial[i] - 4, p.y(), 0.12);
             assertEquals(-8, p.body.getLinearVelocity().y, 0.05);
             assertEquals(p.pose.m[11], p.z(), 0.03);
+        }
+    }
+
+    @Test
+    public void weightSurvivesActivationAndChangesInPlaceWhilePaused() {
+        PlayWorld reference = original("Tutorial-1 Swipes"), w = world(reference.level);
+        reference.doll.activate();
+        w.doll.setWeightPercent(0);
+        assertEquals(20, w.doll.weightPercent());
+        w.start();
+        assertEquals(0, w.doll.torso.body.getMass(), 0); // Remains armed until the first throw.
+        w.swipe(w.doll.torso, 120, -60, 320);
+        w.pause();
+        Vec2 position = new Vec2(w.doll.torso.body.getPosition());
+        Vec2 velocity = new Vec2(w.doll.torso.body.getLinearVelocity());
+        for (int requested : new int[] {20, 600, 137, 100}) {
+            w.doll.setWeightPercent(requested);
+            int percent = Math.min(requested, 500);
+            assertEquals(percent, w.doll.weightPercent());
+            for (int i = 0; i < w.doll.byId.length; i++) {
+                Actor base = reference.doll.byId[i], part = w.doll.byId[i];
+                assertEquals(base.body.getMass() * percent / 100, part.body.getMass(), .0001f);
+                assertEquals(base.body.getInertia() * percent / 100, part.body.getInertia(), .0001f);
+            }
+            assertEquals(position, w.doll.torso.body.getPosition());
+            assertEquals(velocity, w.doll.torso.body.getLinearVelocity());
+        }
+        w.resume();
+        assertEquals(PlayWorld.State.PLAYING, w.state);
+        assertEquals(9, w.swipes);
+    }
+
+    @Test
+    public void heavierDollsFlyLowerAndLandCloserAfterTheSameThrow() throws Exception {
+        float previousHeight = Float.POSITIVE_INFINITY, previousRange = Float.POSITIVE_INFINITY;
+        for (int percent : new int[] {20, 100, 500}) {
+            PlayWorld w = fixture(at("ragdoll_max", 0, 50, 0));
+            w.doll.setWeightPercent(percent);
+            w.swipes = 1;
+            Actor torso = w.doll.torso;
+            w.swipe(torso, 100, -100, 320);
+            float peak = 0;
+            for (int i = 0; i < 900; i++) {
+                w.step(0);
+                peak = Math.max(peak, torso.y() - 50);
+                if (torso.y() <= 50) break;
+            }
+            assertTrue("returned to launch height", torso.y() <= 50);
+            float range = -torso.z();
+            assertTrue(peak > 0 && peak < previousHeight);
+            assertTrue(range > 0 && range < previousRange);
+            previousHeight = peak;
+            previousRange = range;
+        }
+    }
+
+    @Test
+    public void weightScalesDeviceKicksSteeringAndDirectDamageOnce() throws Exception {
+        for (int percent : new int[] {20, 100, 123, 500}) {
+            PlayWorld w = fixture(at("ragdoll_max", 0, 20, 0), at("electricFlat", 0, 20, 0),
+                    at("shotgun", 0, 20, 0));
+            w.doll.setWeightPercent(percent);
+            Actor torso = w.doll.torso;
+            float scale = percent / 100f;
+            for (Actor part : w.doll.limbs) part.body.setLinearVelocity(new Vec2(-7, 2));
+            w.fire(w.devices.get(0), true);
+            assertEquals(15 / scale, torso.body.getLinearVelocity().x, .001f);
+            assertEquals(2, torso.body.getLinearVelocity().y, .001f);
+            assertEquals(3690 * percent / 100, w.damage);
+
+            isolate(w, torso, 0, 20);
+            torso.body.setLinearVelocity(new Vec2());
+            w.fire(w.devices.get(1), true);
+            assertEquals(5 * 70 / (25 * scale), torso.body.getLinearVelocity().x, .001f);
+            assertEquals((3690 + 5 * 350) * percent / 100, w.damage);
+            w.doll.glove(torso, 0, 1, true);
+            assertEquals(50 / scale, torso.body.getLinearVelocity().y, .001f);
+            w.doll.accelerate(0, 12, .25f);
+            assertEquals(53 / scale, torso.body.getLinearVelocity().y, .001f);
+        }
+    }
+
+    @Test
+    public void sameSpeedGroundImpactAwardsDamageInProportionToWeight() throws Exception {
+        int standard = 0;
+        for (int percent : new int[] {100, 20, 500}) {
+            PlayWorld w = fixture(at("ragdoll_max", 0, 10, 0), at("ground", 0, 0, 0));
+            w.doll.setWeightPercent(percent);
+            for (int i = 0; i < 180 && w.damage == 0; i++) w.step(0);
+            assertTrue(w.damage > 0);
+            if (percent == 100) standard = w.damage;
+            assertEquals(standard * percent / 100f, w.damage, 5);
         }
     }
 
@@ -520,6 +663,71 @@ public class PhysicsTest {
         assertTrue(w.doll.torso.y() - plate.y() > 3);
         w.step(0);
         assertEquals(w.time, plate.lastFire, 0);
+        assertEquals(1, w.shockTint(1), 0);
+    }
+
+    @Test
+    public void shockFeedbackRequiresAHitAndFadesOnTheSimulationClock() throws Exception {
+        PlayWorld w = fixture(at("ragdoll_max", 0, 100, 0), at("electricRound", 0, 100, -40),
+                at("electricRound", 0, 100, 2.8f));
+        w.fire(w.devices.get(0), false);
+        assertEquals(0, w.shockTint(1), 0);
+        assertTrue(w.effects.scores.isEmpty());
+        w.fire(w.devices.get(1), false);
+        assertEquals(1, w.shockTint(1), 0);
+        assertEquals(Effects.ScoreKind.ELECTRIC, w.effects.scores.get(0).kind);
+        assertEquals(w.damage, w.effects.scores.get(0).points);
+        w.devices.get(1).body.setActive(false);
+        steps(w, 15, 0);
+        float tint = w.shockTint(1);
+        assertTrue(tint > 0 && tint < w.shockTint(0));
+        w.pause();
+        steps(w, 90, 0);
+        assertEquals(tint, w.shockTint(1), 0);
+        w.resume();
+        steps(w, 40, 0);
+        assertEquals(0, w.shockTint(1), 0);
+    }
+
+    @Test
+    public void aRotatedPaneBreaksOnceAtItsFiveMeshOriginsAndReleasesTheDebris() throws Exception {
+        Pose pane = Pose.at(0.4f, 100, 2).turned(0.8f);
+        List<String> sounds = new ArrayList<>();
+        PlayWorld w = fixture((sound, volume) -> sounds.add(sound),
+                at("ragdoll_max", 0, 107, 2), new GameData.Placement("glass", pane));
+        int initialBodies = w.physics.getBodyCount();
+        assertEquals(1, w.remainingPanes());
+        for (int i = 0; i < 150 && w.shards.isEmpty(); i++) w.step(0);
+        assertEquals(0, w.remainingPanes());
+        assertEquals(5, w.shards.size());
+        assertFalse(w.actors.get(0).visible);
+        assertTrue(w.effects.scores.stream().anyMatch(s -> s.kind == Effects.ScoreKind.GLASS));
+        int scoreAfterBreak = w.damage;
+        for (int i = 0; i < w.shards.size(); i++) {
+            GlassShard shard = w.shards.get(i);
+            Pose origin = pane.times(data.props.get("glass").colliders.get(i).pose);
+            assertEquals("fx_glass" + (char) ('A' + i), shard.mesh);
+            assertEquals(origin.m[9], shard.depth(), 0.0001f);
+            assertEquals(origin.m[10], shard.renderY(0), 0.0001f);
+            assertEquals(origin.m[11], shard.renderZ(0), 0.0001f);
+            assertEquals(1, shard.opacity(1), 0);
+        }
+        GlassShard first = w.shards.get(0);
+        w.step(0);
+        float y = first.y();
+        w.pause();
+        steps(w, 180, 0);
+        assertEquals(y, first.y(), 0);
+        assertEquals(5, w.shards.size());
+        w.resume();
+        steps(w, 138, 0);
+        assertNotEquals(y, first.y(), 0.001f);
+        assertTrue(first.opacity(1) > 0 && first.opacity(1) < 1);
+        steps(w, 20, 0);
+        assertTrue(w.shards.isEmpty());
+        assertEquals(initialBodies, w.physics.getBodyCount());
+        assertEquals(scoreAfterBreak, w.damage);
+        assertEquals(1, Collections.frequency(sounds, "sound_glass"));
     }
 
     @Test
@@ -646,6 +854,46 @@ public class PhysicsTest {
         assertEquals(4.5f, torso.body.getLinearVelocity().x, 0.001);
     }
 
+    @Test public void aBurnEmitsFiveRisingPuffsAndContinuedHeatKeepsOneEmissionClock() {
+        Actor torso = original("15 Hot on the Trail").doll.torso;
+        Effects fx = new Effects(data.effects, 41);
+        fx.burn(torso);
+        for (int i = 0; i < 135; i++) fx.update(PlayWorld.STEP);
+        assertEquals(5, fx.particles.size());
+        for (int i = 0; i < 5; i++) {
+            Effects.Particle p = fx.particles.get(i);
+            assertEquals(3, p.life, 0);
+            assertTrue(p.y > torso.y());
+            if (i > 0) assertEquals(.5f, fx.particles.get(i - 1).age - p.age, .018f);
+        }
+        for (int i = 0; i < 180; i++) fx.update(PlayWorld.STEP);
+        assertTrue(fx.particles.isEmpty());
+
+        for (int i = 0; i < 120; i++) {
+            fx.burn(torso);
+            fx.update(PlayWorld.STEP);
+        }
+        assertTrue(fx.particles.size() >= 4 && fx.particles.size() <= 5);
+        assertSame(fx.particles.get(0).job, fx.particles.get(3).job);
+    }
+
+    @Test public void rotatedDevicesOrientDetachedParticlesAtEmission() throws Exception {
+        PlayWorld w = fixture(at("ragdoll_max", 0, 20, 0), new GameData.Placement("shotgun", Pose.at(0, 10, 9).turned(.7f)));
+        Actor gun = w.devices.get(0);
+        w.fire(gun, false);
+        w.effects.update(PlayWorld.STEP);
+        Effects.Particle flash = w.effects.particles.stream()
+                .filter(p -> p.job.mount.stream.name.equals("particle_shotgunflash")).findFirst().get();
+        assertTrue(flash.job.mount.stream.aligned);
+        assertFalse(flash.job.mount.stream.attached);
+        assertEquals(Math.toDegrees(.7), flash.sheet.rotation(-flash.axisZ, flash.axisY), .01);
+        gun.body.setTransform(gun.body.getPosition(), 1.1f);
+        w.effects.update(PlayWorld.STEP);
+        assertEquals(Math.toDegrees(.7), flash.sheet.rotation(-flash.axisZ, flash.axisY), .01);
+        assertEquals(0, data.effects.emitters.get("jetpack").get(0).stream.sheet.rotation(0, 1), .001);
+        assertEquals(0, data.effects.emitters.get("flamethrower").get(0).stream.sheet.rotation(-1, 0), .001);
+    }
+
     @Test
     public void touchingFlagWithoutCrossingItsPlaneCannotPassAndHeightDoesNotBlockCrossing() throws Exception {
         PlayWorld touching = fixture(at("ragdoll_max", 0, 6, 0), at("goal", 0, 6, 0.2f));
@@ -709,6 +957,43 @@ public class PhysicsTest {
         assertEquals(fuel, w.jetpack.fuel, 0);
         w.resume();
         assertEquals(0, w.jetpack.right, 0);
+    }
+
+    @Test public void equipmentFollowsItsLimbAndDisappearsWithTheLastCharge() {
+        PlayWorld zero = original("40 Zero Gravity Helmet");
+        assertFalse(zero.helmet.visible);
+        zero.start();
+        assertEquals(PlayWorld.State.ARMED, zero.state);
+        assertTrue(zero.helmet.visible);
+        assertEquals(5, zero.weightless, 0);
+        Actor head = zero.doll.byId[1];
+        head.capturePose();
+        head.body.setTransform(new Vec2(3, 6), 1.2f);
+        assertEquals(head.renderY(.5f) + .02f * Math.cos(.6), zero.helmet.renderY(.5f), .001);
+        assertEquals(head.renderZ(.5f) + .02f * Math.sin(.6), zero.helmet.renderZ(.5f), .001);
+        zero.pause();
+        steps(zero, 330, 0);
+        assertEquals(5, zero.weightless, 0);
+        zero.resume();
+        steps(zero, 301, 0);
+        assertFalse(zero.helmet.visible);
+        assertEquals(1, head.body.getGravityScale(), 0);
+
+        PlayWorld jet = original("11 Jetpack Training");
+        jet.start();
+        steps(jet, 4, 0);
+        assertTrue(jet.backpack.visible);
+        assertTrue(jet.jetpack.fuel > 1);
+        Effects.Particle flame = jet.effects.particles.stream()
+                .filter(p -> p.job.mount.stream.name.equals("particle_jetpackflame")).findFirst().get();
+        assertSame(jet.backpack, flame.job.actor);
+        assertTrue(jet.backpack.z() < jet.doll.torso.z() - .3f);
+        assertEquals(jet.backpack.z(), flame.z, .04f);
+        jet.jetpack.fuel = .00001f;
+        jet.step(0);
+        assertFalse(jet.backpack.visible);
+        assertFalse(jet.effects.particles.stream().anyMatch(p -> p.job.mount.stream.name.equals("particle_jetpackflame")));
+        assertTrue(jet.effects.particles.stream().anyMatch(p -> p.job.mount.stream.name.equals("particle_jetpacksmoke")));
     }
 
     @Test

@@ -7,7 +7,7 @@ import java.util.*;
 final class EffectLibrary {
     static final class Sheet {
         final String texture;
-        final int rows, cols, frames, start;
+        final int rows, cols, frames, start, alignmentAxis;
         final float rate, width, height, alpha;
         final boolean loop;
 
@@ -17,11 +17,18 @@ final class EffectLibrary {
             cols = j.getInt("cols");
             frames = j.getInt("frames");
             start = j.getInt("start");
+            alignmentAxis = j.optInt("alignmentAxis", 0);
             rate = f(j, "rate");
             width = f(j, "width");
             height = f(j, "height");
             alpha = f(j, "alpha");
             loop = j.getBoolean("loop");
+        }
+
+        float rotation(float right, float up) {
+            // Original sprite axes 0, 1 and 2 point right, up and left in the image.
+            float axis = alignmentAxis == 0 ? 0 : alignmentAxis == 2 ? 180 : 90;
+            return (float) Math.toDegrees(Math.atan2(up, right)) - axis;
         }
     }
 
@@ -30,7 +37,7 @@ final class EffectLibrary {
         final Sheet sheet;
         final float life, rate, minSpeed, maxSpeed, spread, gravity, drag;
         final int lowBurst, highBurst, total;
-        final boolean attached;
+        final boolean attached, aligned;
         final float[][] keys;
 
         Stream(String name, JSONObject j, Sheet sheet) throws JSONException {
@@ -47,6 +54,7 @@ final class EffectLibrary {
             highBurst = Math.max(lowBurst, j.getInt("maxburst"));
             total = Math.max(1, j.getInt("total"));
             attached = j.getBoolean("attach");
+            aligned = j.optBoolean("aligned", false);
             JSONArray array = j.getJSONArray("keys");
             keys =
                     array.length() == 0

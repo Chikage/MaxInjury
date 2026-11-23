@@ -43,8 +43,13 @@ final class PlayWorld implements ContactListener {
     final GameData.Level level;
     final World physics;
     final List<Actor> actors = new ArrayList<>(), devices = new ArrayList<>();
+    final List<GlassShard> shards = new ArrayList<>();
+    private final GameData.Prop glassDefinition;
+    private final Random glassRandom;
     private final List<Actor> movingActors = new ArrayList<>();
     final Ragdoll doll;
+    final Slope slope;
+    final WornEquipment backpack, helmet;
     final Effects effects;
     final float plane, spawnZ;
     private final Audio audio;
@@ -57,11 +62,14 @@ final class PlayWorld implements ContactListener {
     State state = State.PREVIEW;
     private State beforePause;
     int damage, swipes, bonus;
+    private int damageHundredths;
+    int totalPanes;
     private int brokenPanes;
+    private float lastShock = Float.NEGATIVE_INFINITY;
     boolean passed, powered, practice;
     final Jetpack jetpack = new Jetpack();
     float gauge, weightless, time;
-    private float nextExhaust, flameClock, nextBurnEffect;
+    private float nextExhaust, flameClock;
     float focusY, focusZ, distance;
     float previousFocusY, previousFocusZ, previousDistance;
     Actor goal, dragged;
@@ -83,6 +91,8 @@ final class PlayWorld implements ContactListener {
         this.level = level;
         this.audio = audio;
         scoreRandom = new Random(level.name.hashCode());
+        glassRandom = new Random(level.name.hashCode());
+        glassDefinition = data.props.get("glass");
         physics = new World(new Vec2(0, level.gravity));
         physics.setContinuousPhysics(true);
         effects = new Effects(data.effects, level.name.hashCode());
@@ -96,12 +106,16 @@ final class PlayWorld implements ContactListener {
         plane = start.pose.m[9];
         spawnZ = start.pose.m[11];
         doll = new Ragdoll(physics, start.pose, data.doll);
+        slope = level.slope.length < 2 ? null : new Slope(level.slope, physics);
+        backpack = new WornEquipment("wornJetpack", data.props.get("jetpack"), doll.torso, Pose.at(0, .03f, -.45f));
+        helmet = new WornEquipment("wornHelmet", data.props.get("zerogravity"), doll.byId[1], Pose.at(0, .02f, 0));
         for (GameData.Placement p : level.objects) {
             if (p == start) continue;
             GameData.Prop def = data.props.get(p.kind);
             if (def == null) throw new IllegalArgumentException("Unknown object " + p.kind);
             Actor actor = new Actor(p.kind, def.mesh, def.texture, p.pose, def.scale, false);
             actors.add(actor);
+            if (p.kind.equals("glass")) totalPanes++;
             if (!def.colliders.isEmpty()) {
                 actor.createBody(physics, def.mass > 0);
                 for (GameData.Collider c : def.colliders)
@@ -124,6 +138,8 @@ final class PlayWorld implements ContactListener {
             if (DEVICES.contains(p.kind)) devices.add(actor);
         }
         actors.addAll(doll.limbs);
+        actors.add(backpack);
+        actors.add(helmet);
         movingActors.addAll(doll.limbs);
         swipes = level.swipes;
         powered = level.firstPower;
@@ -141,10 +157,18 @@ final class PlayWorld implements ContactListener {
         this.practice = practice;
         // A zero-swipe course still drops Max automatically, even if practice allows input.
         state = swipes > 0 || powered ? State.ARMED : State.PLAYING;
-        focusY = doll.torso.y();
-        focusZ = spawnZ;
-        distance = 15;
+        previousFocusY = focusY = doll.torso.y();
+        previousFocusZ = focusZ = spawnZ;
+        previousDistance = distance = 15;
         if (state == State.PLAYING) doll.activate();
+        else {
+            // A helmet placed on Max is already worn at the first swipe in Zero Gravity Helmet.
+            pickups.beginStep();
+            pickups.endStep();
+            for (Hit hit : hits)
+                if (hit.other.kind.equals("zerogravity") || hit.other.kind.equals("jetpack")) resolve(hit);
+            hits.clear();
+        }
     }
 
     void pause() {
@@ -165,6 +189,17 @@ final class PlayWorld implements ContactListener {
 
     boolean canSwipe() {
         return practice || swipes > 0 || powered;
+    }
+
+    int remainingPanes() {
+        return totalPanes - brokenPanes;
+    }
+
+    float shockTint(float interpolation) {
+        // In the 1.1.1 Electric Barriers replay the whole doll goes red on contact, then orange
+        // and back to gold. Sample that short recovery on the same clock as the rendered pose.
+        float elapsed = time - lastShock - (1 - interpolation) * STEP;
+        return Pose.clamp((0.8f - elapsed) / 0.72f, 0, 1);
     }
 
     void swipe(Actor part, float dx, float dy, float viewportHeight) {
@@ -210,12 +245,18 @@ final class PlayWorld implements ContactListener {
     private static final class Hit {
         final Actor limb, other;
         float u, y, impulse, nx, ny;
+        float incomingU, incomingY;
 
         Hit(Actor limb, Actor other) {
             this.limb = limb;
             this.other = other;
             u = -other.z();
             y = other.y();
+            if (other.kind.equals("glass")) {
+                Vec2 velocity = limb.body.getLinearVelocity();
+                incomingU = velocity.x;
+                incomingY = velocity.y;
+            }
         }
     }
 
@@ -271,8 +312,11 @@ final class PlayWorld implements ContactListener {
         Actor prop = hit.other;
         if (!prop.visible) return;
         String k = prop.kind;
-        float impulse = InjuryScore.contactImpulse(hit.impulse);
-        if (impulse > 0) hit.limb.markInjury(0.1f * impulse);
+        // Solver impulses already reflect body mass. Evaluate the original thresholds and
+        // scoring curve at reference weight, then scale the award once, like device damage.
+        float weightScale = doll.weightScale();
+        float impulse = InjuryScore.contactImpulse(hit.impulse / weightScale);
+        if (impulse > 0) hit.limb.markInjury(0.1f * impulse * weightScale);
         if (k.equals("goal")) return;
         if (k.equals("bomb") || k.equals("bombred")) {
             if (prop.collected) return;
@@ -294,13 +338,18 @@ final class PlayWorld implements ContactListener {
                 case "zerogravity":
                     weightless = Math.min(495, weightless + 5);
                     doll.gravity(false);
+                    helmet.visible = true;
                     audio.play("sound_zerog", 0.72f);
                     break;
                 case "jetpack":
                     jetpack.collect();
+                    backpack.visible = true;
                     break;
                 case "glass":
                     brokenPanes++;
+                    for (int i = 0; i < GlassShard.MESHES.length; i++)
+                        shards.add(new GlassShard(prop, i, glassDefinition.colliders.get(i), hit.u, hit.y,
+                                hit.incomingU, hit.incomingY, glassRandom));
                     audio.play("sound_glass", 0.72f);
                     break;
             }
@@ -317,7 +366,7 @@ final class PlayWorld implements ContactListener {
                 ? InjuryScore.glass(impact, hit.limb.kind, brokenPanes, scoreRandom)
                 : InjuryScore.contact(impact, hit.limb.kind, prop.body.getType() == BodyType.DYNAMIC);
         if (points > 0) {
-            award(points, hit.y, -hit.u, true);
+            award(points, hit.y, -hit.u, k.equals("glass") ? Effects.ScoreKind.GLASS : Effects.ScoreKind.CONTACT);
             if (impact > 50 && sinceSound > 0.15f) {
                 int choice;
                 do {
@@ -347,7 +396,7 @@ final class PlayWorld implements ContactListener {
                 state = State.PLAYING;
                 rest = 0;
                 int points = devicePhysics.fire(doll);
-                if (points > 0) award(points, doll.torso.y(), doll.torso.z(), false);
+                if (points > 0) award(points, doll.torso.y(), doll.torso.z(), Effects.ScoreKind.DEVICE);
             }
             return;
         }
@@ -402,15 +451,15 @@ final class PlayWorld implements ContactListener {
         }
         device.lastFire = time;
         audio.play("sound_electric", 0.72f);
-        effects.emit(device.kind, device, 0, 0, 0, 0.26f, "");
         if (hit == null) return;
+        lastShock = time;
         state = State.PLAYING;
         rest = 0;
         if (contact != null && contact.nx * contact.nx + contact.ny * contact.ny > 0.5f) {
             ux = contact.nx;
             uy = contact.ny;
         }
-        award(doll.shock(ux, uy), hit.y(), hit.z(), false);
+        award(doll.shock(ux, uy), hit.y(), hit.z(), Effects.ScoreKind.ELECTRIC);
     }
 
     private void updateGloves() {
@@ -457,7 +506,7 @@ final class PlayWorld implements ContactListener {
         doll.glove(limb, stroke.direction.x, stroke.direction.y, strong);
         if (strong) {
             limb.markInjury(2000);
-            award(2000, limb.y(), limb.z(), false);
+            award(2000, limb.y(), limb.z(), Effects.ScoreKind.DEVICE);
         }
     }
 
@@ -492,7 +541,7 @@ final class PlayWorld implements ContactListener {
                     points += devicePhysics.blast(p, target);
                 }
             }
-            if (points > 0) award(points, p.y(), p.z(), false);
+            if (points > 0) award(points, p.y(), p.z(), Effects.ScoreKind.DEVICE);
             p.fuse = p.blastPulses < 3 ? p.fuse + 0.1f : -1;
             if (p.fuse >= 0) pending = true;
         }
@@ -515,21 +564,33 @@ final class PlayWorld implements ContactListener {
         if (points <= 0) return;
         state = State.PLAYING;
         rest = 0;
-        award(points, doll.torso.y(), doll.torso.z(), false);
-        if (time >= nextBurnEffect) {
-            effects.emit("emitter_burnt", doll.torso, 0, 0, 0, 0.3f, "");
-            nextBurnEffect = time + 0.3f;
-        }
+        award(points, doll.torso.y(), doll.torso.z(), Effects.ScoreKind.DEVICE);
+        effects.burn(doll.torso);
     }
 
-    private void award(int points, float y, float z, boolean dust) {
+    private void award(int basePoints, float y, float z, Effects.ScoreKind kind) {
+        // Carry fractional damage across hits so repeated small burns still count at 20%.
+        long hundredths = (long) basePoints * doll.weightPercent() + damageHundredths;
+        int points = (int) (hundredths / 100);
+        damageHundredths = (int) (hundredths % 100);
+        if (points == 0) return;
         damage += points;
-        effects.score(plane, y, z, points, dust);
+        effects.score(plane, y, z, points, kind);
     }
 
     void step(float tiltAngle) {
         if (state != State.PLAYING && state != State.ARMED) return;
         for (Actor actor : movingActors) actor.capturePose();
+        for (int i = shards.size() - 1; i >= 0; i--) {
+            GlassShard shard = shards.get(i);
+            if (shard.age >= GlassShard.LIFE) {
+                physics.destroyBody(shard.body);
+                shards.remove(i);
+            } else {
+                shard.capturePose();
+                shard.age += STEP;
+            }
+        }
         previousFocusY = focusY;
         previousFocusZ = focusZ;
         previousDistance = distance;
@@ -557,10 +618,12 @@ final class PlayWorld implements ContactListener {
             if (jetpack.fuel > 0) {
                 jetpack.step(doll.torso, wasWeightless, STEP);
                 if (jetpack.fuel == 0) {
-                    effects.emit("emitter_jetpackcrash", doll.torso, 0, 0, 0, 0.4f, "");
+                    backpack.visible = false;
+                    effects.stopExhaust(backpack);
+                    effects.emit("emitter_jetpackcrash", backpack, 0, 0, 0, 0.4f, "");
                     nextExhaust = 0;
                 } else if (time >= nextExhaust) {
-                    effects.emit("jetpack", doll.torso, 0, 0, 0, 1, "");
+                    effects.emit("jetpack", backpack, 0, 0, 0, 1, "");
                     nextExhaust = time + 1;
                 }
             } else {
@@ -580,7 +643,10 @@ final class PlayWorld implements ContactListener {
         physics.step(STEP, 8, 12);
         if (wasWeightless) {
             weightless = Math.max(0, weightless - STEP);
-            if (weightless == 0) doll.gravity(true);
+            if (weightless == 0) {
+                doll.gravity(true);
+                helmet.visible = false;
+            }
         }
         // Changing fixtures, body types or pickup state inside a Box2D callback would corrupt the
         // step.

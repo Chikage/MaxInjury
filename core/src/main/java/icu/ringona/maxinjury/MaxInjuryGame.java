@@ -18,6 +18,8 @@ import java.util.UUID;
 /** Both launchers run this game loop. Only sensor acquisition and OS lifecycle are native. */
 public final class MaxInjuryGame extends ApplicationAdapter {
     public static final int TARGET_RENDER_FPS = 120;
+    private static final String WEIGHT_PREF = "ragdoll.weightPercent";
+    private static final String LANGUAGE_PREF = "language";
 
     enum Screen { HOME, OPTIONS, MODES, LEVELS, GAME, EDITOR }
 
@@ -32,6 +34,7 @@ public final class MaxInjuryGame extends ApplicationAdapter {
     GameRenderer renderer;
     GameAudio audio;
     Preferences prefs;
+    GameText text;
     GameUi ui;
     private GameInput field;
     private boolean active, listening;
@@ -44,6 +47,8 @@ public final class MaxInjuryGame extends ApplicationAdapter {
 
     @Override public void create() {
         prefs = Gdx.app.getPreferences("max-injury");
+        text = new GameText(Gdx.files.internal("i18n/game"),
+                GameText.Language.fromCode(prefs.getString(LANGUAGE_PREF, "")));
         try {
             data = new GameData(Gdx.files.internal("game/levels.json").readString("UTF-8"),
                     Gdx.files.internal("game/effects.json").readString("UTF-8"));
@@ -126,6 +131,24 @@ public final class MaxInjuryGame extends ApplicationAdapter {
 
     boolean tiltEnabled() { return prefs.getBoolean("tilt.enabled", true); }
 
+    void setLanguage(GameText.Language language) {
+        if (language == text.language()) return;
+        text.setLanguage(language);
+        prefs.putString(LANGUAGE_PREF, language.locale.getLanguage()).flush();
+        ui.build();
+    }
+
+    int weightPercent() {
+        return Ragdoll.clampWeightPercent(prefs.getInteger(WEIGHT_PREF, Ragdoll.DEFAULT_WEIGHT_PERCENT));
+    }
+
+    void setWeightPercent(int percent) {
+        percent = Ragdoll.clampWeightPercent(percent);
+        if (percent == weightPercent()) return;
+        prefs.putInteger(WEIGHT_PREF, percent).flush();
+        if (world != null) world.doll.setWeightPercent(percent);
+    }
+
     boolean tiltInGame() {
         return tiltEnabled() || (world != null && world.level.mode.equals("tutorial") && world.level.name.equals("Tutorial-4 Tilt"));
     }
@@ -189,13 +212,14 @@ public final class MaxInjuryGame extends ApplicationAdapter {
     void replaceWorld(GameData.Level level, boolean keepCamera) {
         field.cancel();
         world = new PlayWorld(data, level, audio);
+        world.doll.setWeightPercent(weightPercent());
         if (keepCamera) renderer.camera.update(world);
         else renderer.camera.open(world);
     }
 
     void startGame(boolean practice) {
         world.start(practice);
-        renderer.camera.update(world);
+        renderer.camera.beginIntro(world);
         show(Screen.GAME);
     }
 
@@ -227,8 +251,9 @@ public final class MaxInjuryGame extends ApplicationAdapter {
             Set<String> names = new HashSet<>();
             for (GameData.Level level : custom) names.add(level.name);
             int n = custom.size() + 1;
-            while (names.contains(GameText.MY_LEVEL + " " + n)) n++;
-            draft.name = GameText.MY_LEVEL + " " + n;
+            String prefix = text.get("editor.myLevel") + " ";
+            while (names.contains(prefix + n)) n++;
+            draft.name = prefix + n;
             open(draft, true);
         } catch (JSONException ex) { throw new IllegalStateException(ex); }
     }

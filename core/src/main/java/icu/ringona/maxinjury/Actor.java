@@ -7,12 +7,13 @@ import org.jbox2d.collision.shapes.Shape;
 import org.jbox2d.common.Vec2;
 import org.jbox2d.dynamics.*;
 
-final class Actor {
+class Actor {
     final String kind, mesh, texture;
     final Pose pose;
     final float scale;
     final boolean limb;
     Body body;
+    private float referenceDensity;
     float[] limbBounds;
     boolean visible = true, collected;
     float lastFire = -10, fuse = -1;
@@ -63,7 +64,7 @@ final class Actor {
         return hasPreviousPose && interpolation < 1 ? MathUtils.lerp(previousZ, z, interpolation) : z;
     }
 
-    private float renderAngle(float interpolation) {
+    float renderAngle(float interpolation) {
         float current = angle();
         if (!hasPreviousPose || interpolation >= 1) return current;
         float turn = current - previousAngle;
@@ -131,12 +132,19 @@ final class Actor {
         fixture.restitution = limb ? 0.13f : 0.12f;
         fixture.filter.categoryBits = limb ? 2 : 4;
         fixture.filter.maskBits = limb ? 4 : (sensor ? 2 : 6);
+        if (!sensor && !limb && body.getType() == BodyType.STATIC)
+            fixture.filter.maskBits |= GlassShard.CATEGORY;
         body.createFixture(fixture);
     }
 
     void setMass(float mass) {
-        float density = mass / body.getMass();
-        for (Fixture f = body.getFixtureList(); f != null; f = f.getNext()) f.setDensity(density);
+        referenceDensity = mass / body.getMass();
+        setMassScale(1);
+    }
+
+    void setMassScale(float scale) {
+        // Fixtures retain their density while the preview body is kinematic and has zero mass.
+        for (Fixture f = body.getFixtureList(); f != null; f = f.getNext()) f.setDensity(referenceDensity * scale);
         body.resetMassData();
     }
 

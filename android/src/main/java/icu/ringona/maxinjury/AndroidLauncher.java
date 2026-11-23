@@ -1,7 +1,7 @@
 package icu.ringona.maxinjury;
 
+import android.app.AlertDialog;
 import android.content.Context;
-import android.content.res.Configuration;
 import android.media.AudioManager;
 import android.opengl.GLSurfaceView.EGLConfigChooser;
 import android.os.Build;
@@ -10,25 +10,48 @@ import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 import android.view.SurfaceView;
+import android.view.View;
 import android.view.WindowManager;
+import android.widget.EditText;
 import android.window.OnBackInvokedDispatcher;
 
+import com.badlogic.gdx.Application;
 import com.badlogic.gdx.backends.android.AndroidApplication;
 import com.badlogic.gdx.backends.android.AndroidApplicationConfiguration;
 import com.badlogic.gdx.backends.android.AndroidGraphics;
+import com.badlogic.gdx.backends.android.AndroidInput;
+import com.badlogic.gdx.backends.android.DefaultAndroidInput;
 import com.badlogic.gdx.backends.android.surfaceview.GdxEglConfigChooser;
-
-import java.util.Locale;
 
 import javax.microedition.khronos.egl.EGLConfig;
 
 public final class AndroidLauncher extends AndroidApplication {
+    private MaxInjuryGame game;
+
     @Override
-    protected void attachBaseContext(Context base) {
-        // Match the editor's native OK/Cancel actions to the in-game language, not the device locale.
-        Configuration localeOnly = new Configuration();
-        localeOnly.setLocale(Locale.SIMPLIFIED_CHINESE);
-        super.attachBaseContext(base.createConfigurationContext(localeOnly));
+    public AndroidInput createInput(Application app, Context context, Object view, AndroidApplicationConfiguration config) {
+        return new DefaultAndroidInput(app, context, (View) view, config) {
+            @Override public void getTextInput(TextInputListener listener, String title, String text,
+                    String hint, OnscreenKeyboardType type) {
+                String ok = game.text.get("ok"), cancel = game.text.get("cancel");
+                runOnUiThread(() -> {
+                    AlertDialog.Builder dialog = new AlertDialog.Builder(context);
+                    EditText field = new EditText(dialog.getContext());
+                    field.setSingleLine(true);
+                    field.setInputType(getAndroidInputType(type, false));
+                    field.setText(text);
+                    field.setHint(hint);
+                    dialog.setTitle(title).setView(field)
+                            .setPositiveButton(ok, (d, which) -> {
+                                String value = field.getText().toString();
+                                app.postRunnable(() -> listener.input(value));
+                            })
+                            .setNegativeButton(cancel, (d, which) -> app.postRunnable(listener::canceled))
+                            .setOnCancelListener(d -> app.postRunnable(listener::canceled))
+                            .show();
+                });
+            }
+        };
     }
 
     @Override
@@ -57,7 +80,7 @@ public final class AndroidLauncher extends AndroidApplication {
         config.useCompass = false;
         config.renderUnderCutout = true;
         config.maxSimultaneousSounds = 16;
-        MaxInjuryGame game = new MaxInjuryGame(new AndroidMotion(this));
+        game = new MaxInjuryGame(new AndroidMotion(this));
         initialize(game, config);
         requestHighRefreshRate((SurfaceView) graphics.getView());
         if (Build.VERSION.SDK_INT >= 33) {

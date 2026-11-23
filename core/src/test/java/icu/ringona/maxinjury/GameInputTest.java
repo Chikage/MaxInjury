@@ -10,6 +10,42 @@ import org.jbox2d.common.Vec2;
 import org.junit.Test;
 
 public class GameInputTest {
+    @Test public void introMovesFromTheAuthoredPreviewToThePlayableCameraOnSimulationTime() throws Exception {
+        GameData data = new GameData(Files.readString(Path.of("assets/game/levels.json")),
+                Files.readString(Path.of("assets/game/effects.json")));
+        GameData.Level level = data.levels.stream().filter(l -> l.name.equals("40 Zero Gravity Helmet")).findFirst().get();
+        PlayWorld w = new PlayWorld(data, level, (name, volume) -> {});
+        SceneCamera camera = new SceneCamera();
+        camera.resize(1080, 540);
+        camera.open(w);
+        assertEquals(level.introEye[2], camera.eyeZ, 0);
+        assertNotEquals(level.eye[2], camera.eyeZ, .01f);
+        float[] preview = camera.combined.val.clone();
+        w.start();
+        camera.beginIntro(w);
+        assertArrayEquals(preview, camera.combined.val, .001f);
+        for (int i = 0; i < 24; i++) w.step(0);
+        camera.update(w);
+        com.badlogic.gdx.math.collision.Ray center = new com.badlogic.gdx.math.collision.Ray();
+        camera.screenRay(540, 270, center);
+        assertEquals((level.introEye[0] + w.plane + w.distance) / 2, center.origin.x, .01);
+        Vec2 position = new Vec2(), point = new Vec2();
+        assertTrue(camera.project(w.doll.torso, position));
+        assertTrue(camera.intersect(position.x, position.y, w.plane, point));
+        assertEquals(-w.doll.torso.z(), point.x, .005);
+        w.pause();
+        for (int i = 0; i < 80; i++) w.step(0);
+        float[] paused = camera.combined.val.clone();
+        camera.update(w);
+        assertArrayEquals(paused, camera.combined.val, 0);
+        w.resume();
+        for (int i = 0; i < 25; i++) w.step(0);
+        camera.update(w);
+        camera.screenRay(540, 270, center);
+        assertEquals(w.plane + w.distance, center.origin.x, .001f);
+        assertEquals(w.focusZ, center.origin.z, .001f);
+    }
+
     @Test public void releaseUsesRecentMotionAtEitherTouchEventRate() {
         for (int interval : new int[] {4, 16}) {
             SwipeHistory history = new SwipeHistory();

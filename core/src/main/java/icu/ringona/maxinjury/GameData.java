@@ -59,7 +59,8 @@ final class GameData {
         int swipes;
         final boolean firstPower, automaticFire;
         final float gravity, yaw;
-        final float[] eye, look;
+        final float[] eye, look, introEye;
+        final float[][] slope;
         final List<Placement> objects = new ArrayList<>();
 
         Level(JSONObject json) throws JSONException {
@@ -77,6 +78,13 @@ final class GameData {
             yaw = (float) json.getDouble("yaw");
             eye = floats(json.getJSONArray("eye"), 3);
             look = floats(json.getJSONArray("look"), 3);
+            JSONArray intro = json.optJSONArray("introEye");
+            float[] start = intro == null ? eye : floats(intro, 3);
+            // Several original courses leave the intro eye at the origin. Older custom levels omit it.
+            introEye = start[0] == 0 && start[1] == 0 && start[2] == 0 ? eye : start;
+            JSONArray points = json.optJSONArray("slope");
+            slope = new float[points == null ? 0 : points.length()][];
+            for (int i = 0; i < slope.length; i++) slope[i] = floats(points.getJSONArray(i), 3);
             JSONArray placements = json.getJSONArray("objects");
             for (int i = 0; i < placements.length(); i++) {
                 JSONObject obj = placements.getJSONObject(i);

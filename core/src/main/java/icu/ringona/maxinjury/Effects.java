@@ -17,16 +17,24 @@ final class Effects {
         random = new Random(seed);
     }
 
+    enum ScoreKind {
+        CONTACT, DEVICE, GLASS, ELECTRIC;
+
+        boolean separatePopup() { return this == GLASS || this == ELECTRIC; }
+    }
+
     static final class Score {
         final float x, y, z;
+        final ScoreKind kind;
         int points;
         float age;
 
-        Score(float x, float y, float z, int points) {
+        Score(float x, float y, float z, int points, ScoreKind kind) {
             this.x = x;
             this.y = y;
             this.z = z;
             this.points = points;
+            this.kind = kind;
         }
     }
 
@@ -119,19 +127,43 @@ final class Effects {
         emit(device.kind, device, 0, 0, 0, 2, "particle_flamethrower");
     }
 
-    void score(float x, float y, float z, int points, boolean dust) {
-        if (dust && dustCooldown <= 0) {
-            emit("emitter_impact0", null, x, y, z, 0.12f, "");
-            dustCooldown = 0.13f;
-        }
-        for (int i = scores.size() - 1; i >= 0; i--) {
-            Score score = scores.get(i);
-            if (score.age < 0.1f && Math.hypot(score.y - y, score.z - z) < 2) {
-                score.points += points;
+    void burn(Actor limb) {
+        for (Job job : jobs) {
+            if (job.actor == limb && job.mount.stream.name.equals("particle_burnt")) {
+                job.remaining = job.mount.stream.total;
                 return;
             }
         }
-        scores.add(new Score(x, y, z, points));
+        emit("emitter_burnt", limb, 0, 0, 0, Float.POSITIVE_INFINITY, "");
+    }
+
+    void stopExhaust(Actor backpack) {
+        List<EffectLibrary.Mount> exhaust = library.emitters.get("jetpack");
+        for (int i = jobs.size() - 1; i >= 0; i--) {
+            Job job = jobs.get(i);
+            if (job.actor == backpack && exhaust.contains(job.mount)) jobs.remove(i);
+        }
+        for (int i = particles.size() - 1; i >= 0; i--) {
+            Particle p = particles.get(i);
+            if (p.job.actor == backpack && p.job.mount.stream.attached) particles.remove(i);
+        }
+    }
+
+    void score(float x, float y, float z, int points, ScoreKind kind) {
+        if ((kind == ScoreKind.CONTACT || kind == ScoreKind.GLASS) && dustCooldown <= 0) {
+            emit("emitter_impact0", null, x, y, z, 0.12f, "");
+            dustCooldown = 0.13f;
+        }
+        if (!kind.separatePopup()) {
+            for (int i = scores.size() - 1; i >= 0; i--) {
+                Score score = scores.get(i);
+                if (!score.kind.separatePopup() && score.age < 0.1f && Math.hypot(score.y - y, score.z - z) < 2) {
+                    score.points += points;
+                    return;
+                }
+            }
+        }
+        scores.add(new Score(x, y, z, points, kind));
     }
 
     void update(float dt) {

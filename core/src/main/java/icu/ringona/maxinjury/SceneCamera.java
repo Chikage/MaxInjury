@@ -13,24 +13,32 @@ final class SceneCamera {
     int width = 1, height = 1;
     final Matrix4 combined = new Matrix4();
     private final Matrix4 view = new Matrix4(), inverse = new Matrix4();
-    private final Vector3 eye = new Vector3(), target = new Vector3();
+    private final Vector3 eye = new Vector3(), target = new Vector3(), preview = new Vector3();
     float eyeX, eyeY, eyeZ;
     float interpolation = 1, followDistance;
     private float dirX, dirY, dirZ;
+    private boolean opening;
+    static final float INTRO_DURATION = .8f;
 
     void open(PlayWorld world) {
         GameData.Level l = world.level;
-        eyeX = l.eye[0];
-        eyeY = l.eye[1];
-        eyeZ = l.eye[2];
+        opening = false;
+        eyeX = l.introEye[0];
+        eyeY = l.introEye[1];
+        eyeZ = l.introEye[2];
         // The authored preview target stays on the play plane even on long, side-on courses.
-        dirX = l.look[0] - eyeX;
-        dirY = l.look[1] - eyeY;
-        dirZ = l.look[2] - eyeZ;
+        dirX = l.look[0] - l.eye[0];
+        dirY = l.look[1] - l.eye[1];
+        dirZ = l.look[2] - l.eye[2];
         if (dirX == 0 && dirY == 0 && dirZ == 0) {
             dirX = -(float) Math.sin(l.yaw);
             dirZ = (float) Math.cos(l.yaw);
         }
+        update(world);
+    }
+
+    void beginIntro(PlayWorld world) {
+        opening = true;
         update(world);
     }
 
@@ -59,6 +67,14 @@ final class SceneCamera {
             y = Math.max(2, y);
             eye.set(w.plane + followDistance, y + 0.65f, z);
             target.set(w.plane, y, z);
+            if (opening) {
+                float t = MathUtils.clamp((w.time - (1 - interpolation) * PlayWorld.STEP) / INTRO_DURATION, 0, 1);
+                opening = t < 1;
+                float from = 1 - t * t * (3 - 2 * t);
+                float depth = Math.abs(dirX) > .001f ? Math.max(1, (w.plane - eyeX) / dirX) : 1;
+                eye.lerp(preview.set(eyeX, eyeY, eyeZ), from);
+                target.lerp(preview.add(dirX * depth, dirY * depth, dirZ * depth), from);
+            }
         }
         view.setToLookAt(eye, target, Vector3.Y);
         combined.setToProjection(0.1f, 1600, FIELD_OF_VIEW, (float) width / height).mul(view);

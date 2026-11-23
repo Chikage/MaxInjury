@@ -9,6 +9,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 final class Ragdoll {
+    static final int MIN_WEIGHT_PERCENT = 20, DEFAULT_WEIGHT_PERCENT = 100, MAX_WEIGHT_PERCENT = 500;
     private static final Pose UPRIGHT = Pose.at(0, 0, 0);
     // Two original 1.1.1 idle captures put the hands near the hips, zero to eleven degrees
     // behind the shoulder in side view. Use one relaxed pose for the planar model.
@@ -22,6 +23,7 @@ final class Ragdoll {
     private final Pose spawn;
     private final Vec2 impulse = new Vec2();
     private boolean dynamic;
+    private int weightPercent = DEFAULT_WEIGHT_PERCENT;
 
     Ragdoll(World world, Pose spawn, JSONObject sizes) {
         this.world = world;
@@ -108,6 +110,22 @@ final class Ragdoll {
         for (Actor part : limbs) part.body.setType(BodyType.KINEMATIC);
     }
 
+    static int clampWeightPercent(int percent) {
+        return Math.max(MIN_WEIGHT_PERCENT, Math.min(MAX_WEIGHT_PERCENT, percent));
+    }
+
+    int weightPercent() { return weightPercent; }
+
+    float weightScale() { return weightPercent / 100f; }
+
+    void setWeightPercent(int percent) {
+        percent = clampWeightPercent(percent);
+        if (percent == weightPercent) return;
+        weightPercent = percent;
+        float scale = weightScale();
+        for (Actor part : limbs) part.setMassScale(scale);
+    }
+
     private float d(String key) {
         return (float) sizes.optDouble(key);
     }
@@ -145,10 +163,9 @@ final class Ragdoll {
 
     void glove(Actor selected, float nx, float ny, boolean strong) {
         activate();
-        // 0xb4ef4..0xb4f7c scales the barrel direction by each limb's mass. The
-        // resolved punch uses the impulse of the native full stroke for a torso/hip hit.
+        // 0xb4ef4..0xb4f7c uses the authored limb masses. Keep that punch impulse at every weight.
         for (Actor part : limbs) {
-            float speed = part == selected ? (strong ? 50 : 3) : (strong ? 10 : 1);
+            float speed = (part == selected ? (strong ? 50 : 3) : (strong ? 10 : 1)) / weightScale();
             push(part, nx * speed, ny * speed);
         }
     }
@@ -181,14 +198,13 @@ final class Ragdoll {
     int shock(float nx, float ny) {
         activate();
         int points = 0;
+        float kickSpeed = 15 / weightScale();
         for (Actor part : limbs) {
             Vec2 velocity = part.body.getLinearVelocity();
             float inward = Math.min(0, velocity.x * nx + velocity.y * ny);
-            // 1.1.1 at 0xb509c..0xb51a4 removes inward speed, then adds 15 along the
-            // contact normal. The shock awards the authored limb mass times that impulse speed.
-            push(part, nx * (15 - inward), ny * (15 - inward));
-            float injury = part.body.getMass() * 15;
-            part.markInjury(injury);
+            // 0xb509c..0xb51a4 cancels inward speed before the kick of 15 at reference mass.
+            push(part, nx * (kickSpeed - inward), ny * (kickSpeed - inward));
+            float injury = part.body.getMass() * kickSpeed;
             points += Math.round(injury);
         }
         return points;
@@ -202,7 +218,8 @@ final class Ragdoll {
 
     void accelerate(float ax, float ay, float seconds) {
         if (ax == 0 && ay == 0) return;
-        for (Actor part : limbs) push(part, ax * seconds, ay * seconds);
+        float dt = seconds / weightScale();
+        for (Actor part : limbs) push(part, ax * dt, ay * dt);
     }
 
     void gravity(boolean enabled) {
