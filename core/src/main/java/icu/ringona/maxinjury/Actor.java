@@ -15,6 +15,7 @@ final class Actor {
     float[] limbBounds;
     boolean visible = true, collected;
     float lastFire = -10, fuse = -1;
+    float injuryRed;
     int blastPulses;
 
     Actor(String kind, String mesh, String texture, Pose pose, float scale, boolean limb) {
@@ -100,6 +101,12 @@ final class Actor {
         float density = mass / body.getMass();
         for (Fixture f = body.getFixtureList(); f != null; f = f.getNext()) f.setDensity(density);
         body.resetMassData();
+    }
+
+    // ARMv7 0xb568 (devices) / 0xb894 (contacts): accumulate injury strength per unit limb mass.
+    void markInjury(float strength) {
+        float mass = body.getMass();
+        if (mass > 0 && strength > 0) injuryRed = Math.min(1, injuryRed + strength / mass);
     }
 
     // GL and emitters share the same rigid transform, including the mesh's original depth.

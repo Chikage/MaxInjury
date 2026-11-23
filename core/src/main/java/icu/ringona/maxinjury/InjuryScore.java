@@ -10,10 +10,13 @@ final class InjuryScore {
     // the original impulse split. The historical capture gives the displacement but no hit point.
     private static final float JBOX_TO_IMPACT = 0.99756f;
 
-    static float impact(float impulse) {
+    static float contactImpulse(float impulse) {
         float value = impulse * JBOX_TO_IMPACT;
-        // ARMv7 1.1.1: 0xb618 (floor), 0xba34 (soft impacts), 0xb8d0 (cap).
-        if (!Float.isFinite(value) || value < 4) return 0;
+        return Float.isFinite(value) && value >= 4 ? value : 0;
+    }
+
+    static float scoringImpact(float value) {
+        // 0xba34 (soft impacts), 0xb8d0 (cap). Tint uses the impulse before this curve.
         if (value < 400) return (float) (400 * Math.pow(value / 400, 1.5));
         return Math.min(value, 3000);
     }

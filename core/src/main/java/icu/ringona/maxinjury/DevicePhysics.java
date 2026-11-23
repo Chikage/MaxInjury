@@ -66,7 +66,9 @@ final class DevicePhysics {
             if (struck[i] == null) continue;
             float remaining = 1 - fractions[i], strength = 70 * remaining;
             // 0xb7174..0xb71ec and 0xb731c..0xb73ac. Cap the points, not the impulse.
-            score += (int) (Math.min(17.5f, strength) * (struck[i].kind.equals("head") ? 40 : 20));
+            float injury = Math.min(17.5f, strength);
+            struck[i].markInjury(injury);
+            score += (int) (injury * (struck[i].kind.equals("head") ? 40 : 20));
             for (Actor limb : doll.limbs) {
                 float amount = limb == struck[i] ? strength : 20 * remaining;
                 impulse.set(direction.x * amount, direction.y * amount);
@@ -89,7 +91,9 @@ final class DevicePhysics {
             impulse.set(dx / length * magnitude, dy / length * magnitude);
             target.body.applyLinearImpulse(impulse, target.body.getWorldCenter());
         }
-        return target.limb ? (int) (7 * strength) : 0;
+        if (!target.limb) return 0;
+        target.markInjury(strength);
+        return (int) (7 * strength);
     }
 
     // flame particle contact 0xb9448..0xb9524, including the original velocity-dependent push.
@@ -113,7 +117,9 @@ final class DevicePhysics {
             if (along < 0) amount *= -10 * along;
             impulse.set(vx * amount, vy * amount);
             limb.body.applyLinearImpulse(impulse, point);
-            score += (int) (squared * 10 * 0.2f);
+            float injury = squared * 10;
+            limb.markInjury(injury);
+            score += (int) (injury * 0.2f);
             // The original normalizes the particle velocity in-place for the next overlapping limb.
             if (speed > 0) {
                 vx /= speed;

@@ -57,7 +57,7 @@ final class PlayWorld implements ContactListener {
     private State beforePause;
     int damage, swipes, bonus;
     private int brokenPanes;
-    boolean passed, powered;
+    boolean passed, powered, practice;
     final Jetpack jetpack = new Jetpack();
     float gauge, weightless, time;
     private float nextExhaust, flameClock, nextBurnEffect;
@@ -129,8 +129,14 @@ final class PlayWorld implements ContactListener {
     }
 
     void start() {
+        start(false);
+    }
+
+    void start(boolean practice) {
         if (state != State.PREVIEW) return;
-        state = canSwipe() ? State.ARMED : State.PLAYING;
+        this.practice = practice;
+        // A zero-swipe course still drops Max automatically, even if practice allows input.
+        state = swipes > 0 || powered ? State.ARMED : State.PLAYING;
         focusY = doll.torso.y();
         focusZ = spawnZ;
         distance = 15;
@@ -154,7 +160,7 @@ final class PlayWorld implements ContactListener {
     }
 
     boolean canSwipe() {
-        return swipes > 0 || powered;
+        return practice || swipes > 0 || powered;
     }
 
     void swipe(Actor part, float dx, float dy, float viewportHeight) {
@@ -178,7 +184,7 @@ final class PlayWorld implements ContactListener {
         float magnitude = Math.max(1500, 2 * (powered ? 12 + 22 * gauge : 12) * swipeReach(length));
         Vec2 point = powered ? doll.torso.body.getWorldCenter() : worldHit;
         doll.throwAt(part, point, dx / length, -dy / length, magnitude);
-        if (!powered) swipes--; // 0xe46c and 0xe4c0: a stored power swipe is separate.
+        if (!practice && !powered) swipes--; // 0xe4b4..0xe4d0: practice bypasses the counter.
         state = State.PLAYING;
         rest = 0;
         sinceSwipe = 0;
@@ -261,6 +267,8 @@ final class PlayWorld implements ContactListener {
         Actor prop = hit.other;
         if (!prop.visible) return;
         String k = prop.kind;
+        float impulse = InjuryScore.contactImpulse(hit.impulse);
+        if (impulse > 0) hit.limb.markInjury(0.1f * impulse);
         if (k.equals("goal")) return;
         if (k.equals("bomb") || k.equals("bombred")) {
             if (prop.collected) return;
@@ -301,7 +309,7 @@ final class PlayWorld implements ContactListener {
             }
             if (k.startsWith("electric")) return;
         }
-        float impact = InjuryScore.impact(hit.impulse);
+        float impact = InjuryScore.scoringImpact(impulse);
         int points = k.equals("glass")
                 ? InjuryScore.glass(impact, hit.limb.kind, brokenPanes, scoreRandom)
                 : InjuryScore.contact(impact, hit.limb.kind, prop.body.getType() == BodyType.DYNAMIC);
@@ -444,7 +452,10 @@ final class PlayWorld implements ContactListener {
         // 0xb4ed0 grants the full punch on the fifth qualifying contact of one stroke.
         boolean strong = ++stroke.hits == 5;
         doll.glove(limb, stroke.direction.x, stroke.direction.y, strong);
-        if (strong) award(2000, limb.y(), limb.z(), false);
+        if (strong) {
+            limb.markInjury(2000);
+            award(2000, limb.y(), limb.z(), false);
+        }
     }
 
     private void armBomb(Actor bomb, float delay) {
@@ -516,6 +527,8 @@ final class PlayWorld implements ContactListener {
     void step(float tiltAngle) {
         if (state != State.PLAYING && state != State.ARMED) return;
         time += STEP;
+        // 0xc35f4..0xc3988: fade each limb on simulation time, not on rendered frames.
+        for (Actor limb : doll.limbs) limb.injuryRed = Math.max(0, limb.injuryRed - 0.8f * STEP);
         if (powered) {
             // 0xf484 sets 1.5 units/second; 0xb18e8 clamps and reverses at 0 and 1.
             gauge = Pose.clamp(gauge + 1.5f * STEP * gaugeDirection, 0, 1);
@@ -594,8 +607,8 @@ final class PlayWorld implements ContactListener {
     }
 
     private void finish(boolean reached) {
-        bonus = InjuryScore.swipeBonus(damage, swipes, level.swipes, level.automaticFire);
-        passed = reached && damage + bonus >= level.minimum;
+        bonus = practice ? 0 : InjuryScore.swipeBonus(damage, swipes, level.swipes, level.automaticFire);
+        passed = !practice && reached && damage + bonus >= level.minimum;
         state = State.RESULTS;
         dragged = null;
     }

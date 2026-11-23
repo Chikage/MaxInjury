@@ -8,7 +8,8 @@
     <key>CFBundleExecutable</key><string>MaxInjury</string>
     <key>CFBundleShortVersionString</key><string>1.1.0</string>
     <key>CFBundleVersion</key><string>3</string>
-    <key>CFBundleDevelopmentRegion</key><string>en</string>
+    <key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+    <key>CFBundleLocalizations</key><array><string>zh-Hans</string></array>
     <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleIconName</key><string>AppIcon</string>
@@ -35,6 +36,6 @@
     <key>UIStatusBarHidden</key><true/>
     <key>UIViewControllerBasedStatusBarAppearance</key><false/>
     <key>NSMotionUsageDescription</key>
-    <string>Tilt your phone to steer Max while he falls.</string>
+    <string>游戏会读取运动传感器，让你通过倾斜手机控制麦克斯下落的方向。</string>
 </dict>
 </plist>

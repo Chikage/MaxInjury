@@ -59,6 +59,7 @@ final class GameRenderer {
             actor.matrix(model.val, actor.scale);
             shader.setUniformMatrix("model", model);
             shader.setUniformf("lit", actor.limb ? 1f : 0f);
+            shader.setUniformf("injuryRed", actor.injuryRed);
             boolean cutout = actor.kind.equals("background") || actor.kind.equals("goal") || actor.kind.equals("glass");
             shader.setUniformf("cutoff", cutout ? 0.36f : 0);
             mesh.render(shader, GL20.GL_TRIANGLES);

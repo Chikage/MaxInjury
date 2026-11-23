@@ -1,6 +1,7 @@
 package icu.ringona.maxinjury;
 
 import com.badlogic.gdx.Gdx;
+import com.badlogic.gdx.backends.iosrobovm.DefaultIOSInput;
 import com.badlogic.gdx.backends.iosrobovm.IOSApplication;
 import com.badlogic.gdx.backends.iosrobovm.IOSApplicationConfiguration;
 import com.badlogic.gdx.backends.iosrobovm.IOSGraphics;
@@ -8,6 +9,10 @@ import com.badlogic.gdx.backends.iosrobovm.IOSInput;
 import com.badlogic.gdx.backends.iosrobovm.IOSUIViewController;
 import com.badlogic.gdx.graphics.glutils.HdpiMode;
 import org.robovm.apple.foundation.NSAutoreleasePool;
+import org.robovm.apple.uikit.UIAlertAction;
+import org.robovm.apple.uikit.UIAlertActionStyle;
+import org.robovm.apple.uikit.UIAlertController;
+import org.robovm.apple.uikit.UIAlertControllerStyle;
 import org.robovm.apple.uikit.UIApplication;
 import org.robovm.apple.uikit.UIApplicationLaunchOptions;
 import org.robovm.apple.uikit.UIScene;
@@ -94,6 +99,27 @@ public final class IOSLauncher extends IOSApplication.Delegate {
         config.hideHomeIndicator = true;
         config.hdpiMode = HdpiMode.Pixels;
         return new IOSApplication(new MaxInjuryGame(new IOSMotionSource()), config) {
+            @Override protected IOSInput createInput() {
+                // The backend hardcodes English action titles in its native text-entry alert.
+                return new DefaultIOSInput(this) {
+                    @Override public void getTextInput(TextInputListener listener, String title, String text,
+                            String hint, OnscreenKeyboardType type) {
+                        UIAlertController alert = new UIAlertController(title, null, UIAlertControllerStyle.Alert);
+                        alert.addTextField(field -> {
+                            field.setText(text);
+                            field.setPlaceholder(hint);
+                            field.setKeyboardType(getIosInputType(type));
+                            field.setSecureTextEntry(type == OnscreenKeyboardType.Password);
+                        });
+                        alert.addAction(new UIAlertAction("确定", UIAlertActionStyle.Default,
+                                action -> listener.input(alert.getTextFields().first().getText())));
+                        alert.addAction(new UIAlertAction("取消", UIAlertActionStyle.Cancel,
+                                action -> listener.canceled()));
+                        getUIViewController().presentViewController(alert, true, null);
+                    }
+                };
+            }
+
             @Override protected IOSGraphics createGraphics() {
                 return new SceneGraphics(this, config, (IOSInput) getInput());
             }

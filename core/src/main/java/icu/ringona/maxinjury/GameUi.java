@@ -7,6 +7,7 @@ import com.badlogic.gdx.graphics.Pixmap;
 import com.badlogic.gdx.graphics.Texture;
 import com.badlogic.gdx.graphics.g2d.Batch;
 import com.badlogic.gdx.graphics.g2d.BitmapFont;
+import com.badlogic.gdx.graphics.g2d.NinePatch;
 import com.badlogic.gdx.graphics.g2d.TextureRegion;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator;
 import com.badlogic.gdx.graphics.g2d.freetype.FreeTypeFontGenerator.FreeTypeBitmapFontData;
@@ -24,6 +25,7 @@ import com.badlogic.gdx.scenes.scene2d.ui.Table;
 import com.badlogic.gdx.scenes.scene2d.ui.Widget;
 import com.badlogic.gdx.scenes.scene2d.utils.ClickListener;
 import com.badlogic.gdx.scenes.scene2d.utils.Drawable;
+import com.badlogic.gdx.scenes.scene2d.utils.NinePatchDrawable;
 import com.badlogic.gdx.scenes.scene2d.utils.TextureRegionDrawable;
 import com.badlogic.gdx.utils.Align;
 import com.badlogic.gdx.utils.Scaling;
@@ -46,11 +48,9 @@ final class GameUi {
     private final Texture white;
     private final TextureRegionDrawable pixel;
     private final Map<String, Texture> art = new HashMap<>();
-    private final BitmapFont font = new BitmapFont();
-    private FreeTypeFontGenerator unicodeGenerator;
-    private FreeTypeBitmapFontData unicodeData;
-    private BitmapFont unicodeFont;
-    private final Drawable panel, ink, press, row, selected;
+    private final UiFont bodyFont = new UiFont("NotoSansSC-Regular.otf");
+    private final UiFont displayFont = new UiFont("CrashcutSC-Display.ttf");
+    private final Drawable panel, ink, press, row, selected, menuFrame;
     private Overlay overlay = Overlay.NONE;
     private int safeTop, safeLeft, safeBottom, safeRight;
     private Label score, swipes, fuel, power, finish, calibration;
@@ -75,8 +75,38 @@ final class GameUi {
         press = tint("526374ff");
         row = tint("293d50f9");
         selected = tint("a4baceff");
-        font.setUseIntegerPositions(false);
-        font.getRegion().getTexture().setFilter(Texture.TextureFilter.Linear, Texture.TextureFilter.Linear);
+        // Reuse only the lettering-free parts of the original metal button, not its English caption.
+        Texture strip = texture("fe_play_main");
+        NinePatch frame = new NinePatch(null, null, null,
+                new TextureRegion(strip, 33, 0, 6, 32), new TextureRegion(strip, 39, 0, 60, 32),
+                new TextureRegion(strip, 217, 0, 6, 32), null, null, null);
+        frame.setPadding(0, 0, 0, 0);
+        menuFrame = new NinePatchDrawable(frame);
+    }
+
+    // Keep both atlases incremental: the editor accepts names beyond the display font's subset.
+    private static final class UiFont {
+        final FreeTypeFontGenerator generator;
+        final FreeTypeBitmapFontData data = new FreeTypeBitmapFontData();
+        final BitmapFont bitmap;
+
+        UiFont(String file) {
+            generator = new FreeTypeFontGenerator(Gdx.files.internal("fonts/" + file));
+            FreeTypeFontParameter p = new FreeTypeFontParameter();
+            p.size = 32;
+            p.characters = " ?0123456789";
+            p.incremental = true;
+            p.kerning = false;
+            p.minFilter = p.magFilter = Texture.TextureFilter.Linear;
+            bitmap = generator.generateFont(p, data);
+            bitmap.setUseIntegerPositions(false);
+        }
+
+        void dispose() {
+            bitmap.dispose();
+            data.dispose();
+            generator.dispose();
+        }
     }
 
     private Drawable tint(String rgba) { return pixel.tint(Color.valueOf(rgba)); }
@@ -98,43 +128,29 @@ final class GameUi {
     }
 
     private Label label(String text, float size, Color color) {
-        BitmapFont selectedFont = fontFor(text);
-        Label l = new Label(text, new Label.LabelStyle(selectedFont, color));
-        l.setFontScale(size / (selectedFont == font ? 16f : 32f));
+        return label(text, size, color, bodyFont);
+    }
+
+    private Label heading(String text, float size, Color color) {
+        for (int i = 0; i < text.length(); i++) {
+            if (!displayFont.generator.hasGlyph(text.charAt(i))) return label(text, size, color);
+        }
+        return label(text, size, color, displayFont);
+    }
+
+    private Label label(String text, float size, Color color, UiFont font) {
+        Label l = new Label(text, new Label.LabelStyle(font.bitmap, color));
+        l.setFontScale(size / 32f);
         l.setTouchable(Touchable.disabled);
         return l;
     }
 
-    private BitmapFont fontFor(String text) {
-        for (int i = 0; i < text.length(); i++) {
-            char ch = text.charAt(i);
-            if (!Character.isISOControl(ch) && font.getData().getGlyph(ch) == null) {
-                if (unicodeFont == null) {
-                    unicodeGenerator = new FreeTypeFontGenerator(Gdx.files.internal("fonts/NotoSansSC-Regular.otf"));
-                    unicodeData = new FreeTypeBitmapFontData();
-                    FreeTypeFontParameter p = new FreeTypeFontParameter();
-                    p.size = 32;
-                    p.characters = " ?";
-                    p.incremental = true;
-                    p.kerning = false;
-                    p.minFilter = p.magFilter = Texture.TextureFilter.Linear;
-                    unicodeFont = unicodeGenerator.generateFont(p, unicodeData);
-                    unicodeFont.setUseIntegerPositions(false);
-                }
-                return unicodeFont;
-            }
-        }
-        return font;
-    }
-
     private Button button(String title, Runnable fn) {
-        return control(title, label(title, 16, GOLD), ink, fn);
+        return control(title, heading(title, 16, GOLD), ink, fn);
     }
 
-    private Button artButton(String asset, String title, float w, float h, Runnable fn) {
-        Button b = control(title, null, null, fn);
-        b.add(image(asset)).size(w, h);
-        return b;
+    private Button menuButton(String title, Runnable fn) {
+        return control(title, heading(title, 16, GOLD), menuFrame, fn);
     }
 
     private Button control(String name, Label text, Drawable up, Runnable fn) {
@@ -244,86 +260,84 @@ final class GameUi {
         Table menu = new Table();
         menu.defaults().space(6);
         menu.add(image("fe_mi2logo")).size(208, 98).row();
-        menu.add(artButton("fe_play_main", "Play", 228, 31, () -> {
+        menu.add(menuButton("开始游戏", () -> {
             if (game.motion.available() && !game.prefs.getBoolean("tilt.configured", false)) game.options(MaxInjuryGame.Screen.MODES);
             else game.show(MaxInjuryGame.Screen.MODES);
-        })).row();
-        menu.add(artButton("fe_editor", "Level Editor", 228, 31, () -> {
+        })).size(170, 31).row();
+        menu.add(menuButton("关卡编辑器", () -> {
             game.mode = "custom";
             game.show(MaxInjuryGame.Screen.LEVELS);
-        })).row();
-        menu.add(artButton("fe_options", "Options", 228, 31, () -> game.options(MaxInjuryGame.Screen.HOME)));
+        })).size(170, 31).row();
+        menu.add(menuButton("设置", () -> game.options(MaxInjuryGame.Screen.HOME))).size(170, 31);
         layer(Align.center).add(menu);
-        layer(Align.bottomRight).add(button(game.audio.muted ? "Sound off" : "Sound on", game::toggleSound));
+        layer(Align.bottomRight).add(button(game.audio.muted ? "音效：关" : "音效：开", game::toggleSound));
     }
 
     private void modes() {
         Table menu = new Table();
         menu.defaults().space(10);
-        String[][] modes = {{"tutorial", "fe_tutorial", "Tutorial"}, {"challenge", "fe_challengemode", "Challenge"},
-                {"fun", "fe_funmode", "Fun"}, {"custom", "fe_custom", "Custom"}};
-        for (String[] item : modes) {
-            if (item[0].equals("custom") && game.custom.isEmpty()) continue;
-            menu.add(artButton(item[1], item[2], item[0].equals("custom") ? 92 : 245, 34, () -> {
-                game.mode = item[0];
+        for (String mode : Arrays.asList("tutorial", "challenge", "fun", "custom")) {
+            if (mode.equals("custom") && game.custom.isEmpty()) continue;
+            menu.add(menuButton(GameText.modeName(mode), () -> {
+                game.mode = mode;
                 game.show(MaxInjuryGame.Screen.LEVELS);
-            })).row();
+            })).size(182, 34).row();
         }
         layer(Align.center).add(menu);
-        layer(Align.topLeft).add(artButton("fe_back", "Back", 67, 33, game::back));
+        layer(Align.topLeft).add(menuButton("返回", game::back)).size(67, 33);
     }
 
     private void levels() {
         Table group = card(), header = new Table();
-        header.add(button("Back", game::back));
-        String title = game.mode.equals("custom") ? "Custom levels" : Character.toUpperCase(game.mode.charAt(0)) + game.mode.substring(1);
-        header.add(label(title, 23, PALE)).expandX().left().padLeft(15);
-        if (game.mode.equals("custom")) header.add(button("New level", game::newDraft));
+        header.add(button("返回", game::back));
+        header.add(heading(GameText.modeName(game.mode), 23, PALE)).expandX().left().padLeft(15);
+        if (game.mode.equals("custom")) header.add(button("新建关卡", game::newDraft));
         group.add(header).growX().row();
         Table list = new Table();
         list.top().defaults().space(3);
         List<GameData.Level> courses = game.levels();
         for (GameData.Level level : courses) {
             Table line = new Table();
-            Button b = control(level.name, null, row, () -> game.open(level, false));
-            Label name = label(level.name, 17, PALE);
+            String displayName = GameText.levelName(level);
+            Button b = control(displayName, null, row, () -> game.open(level, false));
+            Label name = heading(displayName, 17, PALE);
             name.setEllipsis(true);
             b.add(name).minWidth(0).growX().left().padLeft(11);
             int best = game.best(level);
-            if (best > 0) b.add(label(Integer.toString(best), 15, GOLD)).padRight(12);
+            if (best > 0) b.add(heading(Integer.toString(best), 15, GOLD)).padRight(12);
             b.add(label(">", 17, GOLD)).padRight(10);
             line.add(b).growX().height(38);
-            if (!level.customID.isEmpty()) line.add(button("Edit", () -> game.edit(level))).padLeft(4);
+            if (!level.customID.isEmpty()) line.add(button("编辑", () -> game.edit(level))).padLeft(4);
             list.add(line).growX().row();
         }
-        if (courses.isEmpty()) list.add(label("Create a level to play it here.", 16, PALE)).padTop(14);
+        if (courses.isEmpty()) list.add(label("还没有自定义关卡。点「新建关卡」创建一个吧。", 16, PALE)).padTop(14);
         group.add(scroll(list)).grow().row();
         layer(Align.center).add(group).width(Math.min(570, usableWidth())).growY();
     }
 
     private void options() {
         Table t = card();
-        t.add(label("Tilt Control", 26, GOLD)).row();
-        t.add(button(game.tiltEnabled() ? "Tilt control on" : "Tilt control off", game::toggleTilt)).row();
+        t.add(heading("倾斜控制", 26, GOLD)).row();
+        t.add(button(game.tiltEnabled() ? "倾斜控制：开" : "倾斜控制：关", game::toggleTilt)).row();
         if (game.tiltEnabled()) {
-            Label help = label(game.motion.available() ? "Hold your device in your usual playing position, then tap Set." : "No motion sensor available.", 15, PALE);
+            Label help = label(game.motion.available() ? "用平时的握姿拿稳设备，再点「校准」。" : "此设备没有可用的运动传感器。", 15, PALE);
             help.setWrap(true);
             help.setAlignment(Align.center);
             t.add(help).width(275).pad(5).row();
             Table controls = new Table();
             controls.add(new TiltMeter()).size(134, 23).padRight(12);
-            setButton = button("Set", () -> {
+            setButton = button("校准", () -> {
                 if (!game.tilt.ready()) return;
                 game.tilt.calibrate();
                 game.prefs.putFloat("tilt.neutral", game.tilt.neutral).flush();
-                calibration.setText("Neutral position saved.");
+                calibration.setText("已保存当前握姿。");
             });
             controls.add(setButton);
             t.add(controls).row();
             calibration = label("", 14, GOLD);
             t.add(calibration).height(17).row();
-        } else t.add(label("The tilt tutorial always uses tilt control.", 15, PALE)).pad(4).row();
-        t.add(button(game.optionsReturn == MaxInjuryGame.Screen.MODES ? "Continue" : "Done", game::finishOptions));
+        } else t.add(label("倾斜教程中始终启用倾斜控制。", 15, PALE)).pad(4).row();
+        t.add(button(game.optionsReturn == MaxInjuryGame.Screen.MODES ? "继续" : "完成", game::finishOptions));
         layer(Align.center).add(t).width(335);
     }
 
@@ -364,8 +378,8 @@ final class GameUi {
         stats.pad(3, 7, 3, 7);
         stats.defaults().left();
         if (w.state == PlayWorld.State.PREVIEW) {
-            stats.add(label(w.level.name, 19, PALE)).row();
-            if (w.level.minimum > 0) stats.add(label("Target   " + w.level.minimum, 14, GOLD)).row();
+            stats.add(heading(GameText.levelName(w.level), 19, PALE)).row();
+            if (w.level.minimum > 0) stats.add(label("目标分数：" + w.level.minimum, 14, GOLD)).row();
             String hint = tutorialHint(w.level.name);
             if (w.level.mode.equals("tutorial") && !hint.isEmpty()) {
                 Label text = label(hint, 15, PALE);
@@ -375,15 +389,26 @@ final class GameUi {
                 tip.add(text).width(Math.min(260, usableWidth() * .52f)).pad(6);
                 layer(Align.bottomLeft).add(tip);
             }
-            layer(Align.bottomRight).add(button("Start", game::startGame)).size(82, 36);
+            Table starts = new Table();
+            starts.defaults().size(100, 36);
+            starts.add(button("开始", () -> game.startGame(false))).row();
+            starts.add(button("练习模式", () -> game.startGame(true))).padTop(4);
+            layer(Align.bottomRight).add(starts);
         } else {
             Table line = new Table();
-            line.add(image("play_score")).size(49, 24);
-            score = label("", 22, GOLD);
+            line.add(heading("得分", 16, GOLD));
+            score = heading("", 22, GOLD);
             line.add(score).padLeft(4);
             stats.add(line).row();
-            swipes = label("", 14, PALE);
-            stats.add(swipes).row();
+            if (w.practice) {
+                Table unlimited = new Table();
+                unlimited.add(label("剩余滑动：", 14, PALE));
+                unlimited.add(image("play_infinite")).size(23);
+                stats.add(unlimited).row();
+            } else {
+                swipes = label("", 14, PALE);
+                stats.add(swipes).row();
+            }
             power = label("", 14, GOLD);
             powerCell = stats.add(power);
             stats.row();
@@ -398,32 +423,38 @@ final class GameUi {
             layer(Align.bottomRight).add(stick).size(Math.min(stage.getHeight() * .40f, 137));
             Table bottom = new Table();
             if (w.state == PlayWorld.State.ARMED) {
-                Label swipeHint = label("Swipe Max", 16, PALE);
+                Label swipeHint = label("划过麦克斯，将他投出", 16, PALE);
                 bottom.add(swipeHint).pad(3, 7, 3, 7);
             }
-            finish = label("", 14, GREEN);
-            bottom.add(finish).pad(3);
-            bottom.setBackground(ink);
-            layer(Align.bottom).add(bottom);
+            if (w.goal != null) {
+                finish = label("", 14, GREEN);
+                bottom.add(finish).pad(3);
+            }
+            if (bottom.hasChildren()) {
+                bottom.setBackground(ink);
+                layer(Align.bottom).add(bottom);
+            }
         }
         layer(Align.topLeft).add(stats);
         Table controls = new Table();
         if (w.state != PlayWorld.State.PREVIEW && game.motion.available() && game.tiltInGame())
             controls.add(new TiltMeter()).size(72, 20).padRight(7);
-        controls.add(artButton("play_pause", "Pause", 31, 31, game::pauseGame)).size(38);
+        Button pause = control("暂停", null, null, game::pauseGame);
+        pause.add(image("play_pause")).size(31);
+        controls.add(pause).size(38);
         layer(Align.topRight).add(controls);
         updateHud();
     }
 
     private static String tutorialHint(String level) {
         switch (level) {
-            case "Tutorial-1 Swipes": return "Drag to look around. Pinch to zoom. After Start, swipe across Max toward the flag.";
-            case "Tutorial-2 More Swipes": return "Reach the flag and the target score. Unused swipes earn a bonus.";
-            case "Tutorial-3 Ground": return "Score points on impact. The run ends when Max comes to rest.";
-            case "Tutorial-4 Tilt": return "As Max falls, lower either side of your device to pull him that way.";
-            case "Tutorial-5 Pickups": return "Yellow pickups add a swipe. Red pickups power up your next swipe.";
-            case "Tutorial-6 Weapons": return "Drag the boxing glove to aim it, then tap to activate it.";
-            case "Tutorial-7 Bombs": return "Touch a bomb with Max to light its fuse. Black bombs roll. Red bombs stay in place.";
+            case "Tutorial-1 Swipes": return "拖动画面查看四周，双指捏合缩放。点「开始」后，朝终点旗方向划过麦克斯，将他投出。";
+            case "Tutorial-2 More Swipes": return "到达终点旗并取得目标分数即可过关。剩余滑动次数越多，奖励越高。";
+            case "Tutorial-3 Ground": return "碰撞可以得分。麦克斯停稳后，本次挑战结束。";
+            case "Tutorial-4 Tilt": return "麦克斯下落时，压低设备的左侧或右侧，就能让他向那一侧移动。";
+            case "Tutorial-5 Pickups": return "拾取黄色道具可多滑动一次，红色道具能让下一次投掷更有力。";
+            case "Tutorial-6 Weapons": return "拖动拳套瞄准，再点一下出拳。";
+            case "Tutorial-7 Bombs": return "让麦克斯碰到炸弹即可点燃引信。黑色炸弹会滚动，红色炸弹固定不动。";
             default: return "";
         }
     }
@@ -433,7 +464,7 @@ final class GameUi {
         private int owner = -1;
         Jetpad(Jetpack pack) {
             this.pack = pack;
-            setName("Jetpack control");
+            setName("喷气背包摇杆");
             addListener(new InputListener() {
                 @Override public boolean touchDown(InputEvent e, float x, float y, int pointer, int button) {
                     if (owner != -1) return false;
@@ -474,14 +505,14 @@ final class GameUi {
         }
         if (score == null || w == null) return;
         if (w.damage != lastDamage) { lastDamage = w.damage; score.setText(w.damage); }
-        if (w.swipes != lastSwipes) { lastSwipes = w.swipes; swipes.setText("Swipes  " + w.swipes); }
+        if (swipes != null && w.swipes != lastSwipes) { lastSwipes = w.swipes; swipes.setText("剩余滑动：" + w.swipes); }
         if (power.isVisible() != w.powered) {
             power.setVisible(w.powered);
             powerCell.height(w.powered ? power.getPrefHeight() : 0);
             powerCell.getTable().invalidateHierarchy();
         }
         int percent = Math.round(w.gauge * 100);
-        if (w.powered && percent != lastPower) { lastPower = percent; power.setText("Power  " + percent + "%"); }
+        if (w.powered && percent != lastPower) { lastPower = percent; power.setText("力度：" + percent + "%"); }
         boolean fueled = w.jetpack.fuel > 0;
         if (stick.isVisible() != fueled) {
             if (!fueled) stick.release();
@@ -493,12 +524,15 @@ final class GameUi {
         int tenths = (int) Math.ceil(w.jetpack.fuel * 10);
         if (fueled && tenths != lastTenths) {
             lastTenths = tenths;
-            fuel.setText("Fuel  " + tenths / 10 + "." + tenths % 10);
+            fuel.setText("燃料：" + tenths / 10 + "." + tenths % 10);
         }
-        int dir = w.goal == null || Math.abs(w.goal.z() - w.doll.torso.z()) < .7 ? 0 : w.goal.z() > w.doll.torso.z() ? -1 : 1;
+        if (finish == null) return;
+        float offset = w.goal.z() - w.doll.torso.z();
+        int dir = Math.abs(offset) < .7 ? 0 : offset > 0 ? -1 : 1;
         if (dir != lastDirection) {
             lastDirection = dir;
-            finish.setText(dir == 0 ? "" : dir < 0 ? "< Finish" : "Finish >");
+            finish.setText(dir == 0 ? "" : dir < 0 ? "← 终点" : "终点 →");
+            finish.getParent().setVisible(dir != 0 || w.state == PlayWorld.State.ARMED);
         }
     }
 
@@ -506,29 +540,34 @@ final class GameUi {
         PlayWorld w = game.world;
         boolean paused = w.state == PlayWorld.State.PAUSED;
         Table result = card();
-        result.add(label(paused ? "Paused" : w.passed ? "Level complete" : "Try again", 25, PALE)).row();
-        if (!paused) {
+        String title = paused ? "已暂停" : w.passed ? "关卡完成" : "未能过关";
+        if (w.practice) title = paused ? "练习已暂停" : "练习结束";
+        result.add(heading(title, 25, PALE)).row();
+        if (!paused && w.practice) {
+            result.add(label("伤害分：" + w.damage, 17, PALE)).row();
+            result.add(label("练习成绩不计入最高分", 15, PALE)).row();
+        } else if (!paused) {
             int total = w.damage + w.bonus;
             if (w.passed) {
                 String medal = total >= w.level.gold ? "gold" : total >= w.level.silver ? "silver" : "bronze";
                 result.add(image("play_medal" + medal)).size(40).row();
             }
-            result.add(label("Injury score    " + w.damage, 17, PALE)).row();
+            result.add(label("伤害分：" + w.damage, 17, PALE)).row();
             String basis = "";
             if (w.level.swipes > 0 && w.swipes > 0)
-                basis = w.level.automaticFire ? " (" + w.swipes + " x 5000)" : " (" + w.swipes + "/" + w.level.swipes + " left)";
-            result.add(label("Swipes bonus" + basis + "    " + w.bonus, 16, PALE)).row();
-            result.add(label("Final score    " + total, 23, GOLD)).row();
+                basis = w.level.automaticFire ? "（" + w.swipes + " × 5000）" : "（剩余 " + w.swipes + "/" + w.level.swipes + " 次）";
+            result.add(label("滑动奖励" + basis + "：" + w.bonus, 16, PALE)).row();
+            result.add(heading("总分：" + total, 23, GOLD)).row();
         }
         Table actions = new Table();
         actions.defaults().space(8).height(36);
-        if (paused) actions.add(artButton("play_resume", "Resume", 84, 28, game::resumeGame));
-        actions.add(artButton("play_restart", "Restart", 84, 28, () -> game.open(w.level, false)));
+        if (paused) actions.add(menuButton("继续游戏", game::resumeGame)).width(96);
+        actions.add(menuButton("重新开始", () -> game.open(w.level, false))).width(96);
         GameData.Level next = game.nextLevel();
-        if (!paused && w.passed && next != null) actions.add(artButton("play_next", "Next", 63, 28, () -> game.open(next, false)));
-        actions.add(artButton("play_quit", "Quit", 63, 28, () -> game.show(MaxInjuryGame.Screen.LEVELS)));
+        if (!paused && w.passed && next != null) actions.add(menuButton("下一关", () -> game.open(next, false))).width(80);
+        actions.add(menuButton("退出", () -> game.show(MaxInjuryGame.Screen.LEVELS))).width(68);
         result.add(actions).padTop(4).row();
-        if (paused) result.add(button("Tilt Control", () -> game.options(MaxInjuryGame.Screen.GAME)));
+        if (paused) result.add(button("倾斜控制", () -> game.options(MaxInjuryGame.Screen.GAME)));
         layer(Align.center).add(result);
     }
 
@@ -537,55 +576,55 @@ final class GameUi {
         Table tools = new Table();
         tools.setBackground(panel);
         tools.defaults().space(4).pad(2);
-        tools.add(button("Save", () -> game.save(false)));
-        tools.add(button("Test", () -> game.save(true)));
+        tools.add(button("保存", () -> game.save(false)));
+        tools.add(button("试玩", () -> game.save(true)));
         Label title = label(world.level.name, 17, PALE);
         title.setEllipsis(true);
         tools.add(title).minWidth(30).growX();
-        tools.add(button("Settings", () -> {
+        tools.add(button("设置", () -> {
             draftName = world.level.name;
             draftSwipes = Integer.toString(world.level.swipes);
             overlay = Overlay.SETTINGS;
             build();
         }));
-        tools.add(button("Add", () -> { overlay = Overlay.ADD; build(); }));
+        tools.add(button("添加", () -> { overlay = Overlay.ADD; build(); }));
         layer(Align.top).add(tools).growX();
         Table toolsBottom = new Table();
         toolsBottom.setBackground(ink);
         toolsBottom.defaults().pad(3);
         if (game.adding != null) {
-            toolsBottom.add(label("Tap to place " + game.adding, 15, PALE));
-            toolsBottom.add(button("Cancel", () -> { game.adding = null; build(); }));
+            toolsBottom.add(label("点按放置：" + GameText.propName(game.adding), 15, PALE));
+            toolsBottom.add(button("取消", () -> { game.adding = null; build(); }));
         } else if (game.selection >= 0) {
             GameData.Placement p = world.level.objects.get(game.selection);
-            toolsBottom.add(label(p.kind, 15, PALE));
+            toolsBottom.add(label(GameText.propName(p.kind), 15, PALE));
             if (!p.kind.equals("ragdoll_max")) {
-                toolsBottom.add(button("Rotate 15°", () -> {
+                toolsBottom.add(button("旋转 15°", () -> {
                     p.pose = p.pose.turned((float) Math.PI / 12);
                     game.replaceWorld(world.level, true);
                     build();
                 }));
-                toolsBottom.add(button("Remove", () -> {
+                toolsBottom.add(button("移除", () -> {
                     world.level.objects.remove(game.selection);
                     game.selection = -1;
                     game.replaceWorld(world.level, true);
                     build();
                 }));
             }
-        } else toolsBottom.add(label("Drag an object to move it. Pinch to zoom.", 15, PALE));
+        } else toolsBottom.add(label("拖动物件可移动位置，双指捏合可缩放。", 15, PALE));
         layer(Align.bottom).add(toolsBottom);
     }
 
     private void addObjects() {
         Table group = card();
-        group.add(label("Add object", 22, GOLD)).row();
+        group.add(heading("添加物件", 22, GOLD)).row();
         Table list = new Table();
         list.top().defaults().space(3);
         List<String> kinds = new ArrayList<>(game.data.props.keySet());
         kinds.removeAll(Arrays.asList("background", "ground", "ragdoll_max"));
         Collections.sort(kinds);
         for (String kind : kinds) {
-            list.add(button(kind, () -> {
+            list.add(button(GameText.propName(kind), () -> {
                 game.adding = kind;
                 game.selection = -1;
                 closeOverlay();
@@ -593,20 +632,20 @@ final class GameUi {
             })).growX().height(34).row();
         }
         group.add(scroll(list)).grow().row();
-        group.add(button("Cancel", () -> { closeOverlay(); build(); }));
+        group.add(button("取消", () -> { closeOverlay(); build(); }));
         layer(Align.center).add(group).width(340).growY();
     }
 
     private void settings() {
         Table box = card();
-        box.add(label("Level settings", 23, GOLD)).colspan(2).row();
-        box.add(label("Level name", 16, PALE)).left();
+        box.add(heading("关卡设置", 23, GOLD)).colspan(2).row();
+        box.add(label("关卡名称", 16, PALE)).left();
         box.add(button(draftName, () -> editText(false))).width(202).row();
-        box.add(label("Swipes", 16, PALE)).left();
+        box.add(label("滑动次数", 16, PALE)).left();
         box.add(button(draftSwipes, () -> editText(true))).width(202).row();
-        box.add(button("Cancel", () -> { closeOverlay(); build(); }));
-        box.add(button("Done", () -> {
-            game.world.level.name = draftName.trim().isEmpty() ? "My Level" : draftName.trim();
+        box.add(button("取消", () -> { closeOverlay(); build(); }));
+        box.add(button("完成", () -> {
+            game.world.level.name = draftName.trim().isEmpty() ? GameText.MY_LEVEL : draftName.trim();
             game.world.level.swipes = Integer.parseInt(draftSwipes);
             closeOverlay();
             build();
@@ -629,7 +668,7 @@ final class GameUi {
                 });
             }
             @Override public void canceled() {}
-        }, count ? "Swipes (0–99)" : "Level name", count ? draftSwipes : draftName, "",
+        }, count ? "滑动次数（0–99）" : "关卡名称", count ? draftSwipes : draftName, "",
                 count ? Input.OnscreenKeyboardType.NumberPad : Input.OnscreenKeyboardType.Default);
     }
 
@@ -644,10 +683,8 @@ final class GameUi {
     void dispose() {
         if (stick != null) stick.release();
         stage.dispose();
-        font.dispose();
-        if (unicodeFont != null) unicodeFont.dispose();
-        if (unicodeData != null) unicodeData.dispose();
-        if (unicodeGenerator != null) unicodeGenerator.dispose();
+        bodyFont.dispose();
+        displayFont.dispose();
         for (Texture t : art.values()) t.dispose();
         white.dispose();
     }

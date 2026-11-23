@@ -405,6 +405,66 @@ public class PhysicsTest {
     }
 
     @Test
+    public void zeroSwipePracticeKeepsNormalThrowsAfterUsingAPowerSwipe() {
+        PlayWorld practice = original("32 Tunnel Run");
+        practice.start(true);
+        assertEquals(PlayWorld.State.PLAYING, practice.state);
+        assertEquals(0, practice.swipes);
+        Actor torso = practice.doll.torso;
+        practice.powered = true;
+        practice.swipe(torso, 120, 0, 320);
+        assertFalse(practice.powered);
+        practice.pause();
+        practice.resume();
+        for (int i = 0; i < 12; i++) {
+            float vx = torso.body.getLinearVelocity().x;
+            practice.swipe(torso, 120, 0, 320);
+            assertTrue(torso.body.getLinearVelocity().x > vx);
+        }
+        assertEquals(0, practice.swipes);
+        practice.drag(torso, 0, 0);
+        assertSame(torso, practice.dragged);
+        PlayWorld normal = world(practice.level);
+        normal.start();
+        assertFalse(normal.canSwipe());
+    }
+
+    @Test
+    public void practiceReplayStillScoresImpactsButCannotPassOrEarnASwipeBonus() {
+        PlayWorld w = original("Tutorial-1 Swipes");
+        w.start(true);
+        w.swipe(w.doll.torso, -163.6f, -70.4f, 320);
+        steps(w, 1200, 0);
+        assertEquals(PlayWorld.State.RESULTS, w.state);
+        assertEquals(4725, w.damage, 10);
+        assertEquals(10, w.swipes);
+        assertEquals(0, w.bonus);
+        assertFalse(w.passed);
+    }
+
+    @Test
+    public void groundImpactColorsOnlyStruckLimbsAndFadesInSimulationTime() throws Exception {
+        PlayWorld w = fixture(at("ragdoll_max", 0, 10, 0), at("ground", 0, 0, 0));
+        for (int i = 0; i < 180 && w.damage == 0; i++) w.step(0);
+        assertTrue(w.damage > 0);
+        Actor foot = w.doll.byId[13];
+        float red = foot.injuryRed;
+        assertTrue(red > 0 && red <= 1);
+        assertEquals(0, w.doll.byId[1].injuryRed, 0);
+        Actor ground = w.actors.get(0);
+        assertEquals(0, ground.injuryRed, 0);
+        ground.body.setActive(false); // No new impacts during the fade.
+        w.pause();
+        steps(w, 90, 0);
+        assertEquals(red, foot.injuryRed, 0);
+        w.resume();
+        steps(w, 15, 0);
+        assertEquals(Math.max(0, red - 0.2f), foot.injuryRed, 0.0001f);
+        steps(w, 65, 0);
+        assertEquals(0, foot.injuryRed, 0);
+    }
+
+    @Test
     public void automaticFireCoursesUseTheOriginalFixedSwipeBonus() {
         for (GameData.Level level : data.levels) {
             if (level.mode.equals("fun")) assertTrue(level.automaticFire);
@@ -416,8 +476,10 @@ public class PhysicsTest {
         assertEquals(20, InjuryScore.contact(2, "head", true));
         assertEquals(13, InjuryScore.contact(2, "hip", true));
         assertEquals(30, InjuryScore.contact(2, "foot_r", true));
-        assertEquals(0, InjuryScore.impact(0), 0);
-        assertEquals(3000, InjuryScore.impact(1_000_000), 0);
+        assertEquals(0, InjuryScore.contactImpulse(3), 0);
+        assertEquals(0, InjuryScore.contactImpulse(Float.NaN), 0);
+        assertEquals(0, InjuryScore.scoringImpact(0), 0);
+        assertEquals(3000, InjuryScore.scoringImpact(InjuryScore.contactImpulse(1_000_000)), 0);
     }
 
     @Test
@@ -429,6 +491,7 @@ public class PhysicsTest {
         w.step(0);
         assertEquals(1, w.swipes);
         assertEquals(1, collected(w, "swipe"));
+        for (Actor limb : w.doll.limbs) assertEquals(0, limb.injuryRed, 0);
         assertTrue(w.doll.torso.body.getWorldCenter().x > 1.8f);
         steps(w, 5, 0);
         assertEquals(1, w.swipes);
@@ -487,6 +550,8 @@ public class PhysicsTest {
         torso.body.setTransform(new Vec2(5, 20), 0);
         assertTrue(device.aim(gun, w.doll.byId));
         assertEquals(5 * 700, device.fire(w.doll));
+        assertEquals(1, head.injuryRed, 0); // Repeated pellets accumulate, capped at full red.
+        assertEquals(0, torso.injuryRed, 0); // Secondary impulse, not a pellet hit.
         assertEquals(5 * 70f / 35, head.body.getLinearVelocity().x, 0.001f);
         assertEquals(5 * 20f / 25, torso.body.getLinearVelocity().x, 0.001f);
         isolate(w, torso, 0, 20);

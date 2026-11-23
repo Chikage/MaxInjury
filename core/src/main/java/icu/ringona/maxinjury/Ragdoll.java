@@ -187,7 +187,9 @@ final class Ragdoll {
             // 1.1.1 at 0xb509c..0xb51a4 removes inward speed, then adds 15 along the
             // contact normal. The shock awards the authored limb mass times that impulse speed.
             push(part, nx * (15 - inward), ny * (15 - inward));
-            points += Math.round(part.body.getMass() * 15);
+            float injury = part.body.getMass() * 15;
+            part.markInjury(injury);
+            points += Math.round(injury);
         }
         return points;
     }

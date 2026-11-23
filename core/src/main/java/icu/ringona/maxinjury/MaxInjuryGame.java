@@ -82,7 +82,8 @@ public final class MaxInjuryGame extends ApplicationAdapter {
         }
         if (world != null && before != world.state) {
             if (world.state == PlayWorld.State.RESULTS) {
-                prefs.putInteger("score." + world.level.id(), Math.max(best(world.level), world.damage + world.bonus)).flush();
+                if (!world.practice)
+                    prefs.putInteger("score." + world.level.id(), Math.max(best(world.level), world.damage + world.bonus)).flush();
                 field.cancel();
             }
             ui.build();
@@ -181,8 +182,8 @@ public final class MaxInjuryGame extends ApplicationAdapter {
         else renderer.camera.open(world);
     }
 
-    void startGame() {
-        world.start();
+    void startGame(boolean practice) {
+        world.start(practice);
         renderer.camera.update(world);
         show(Screen.GAME);
     }
@@ -215,8 +216,8 @@ public final class MaxInjuryGame extends ApplicationAdapter {
             Set<String> names = new HashSet<>();
             for (GameData.Level level : custom) names.add(level.name);
             int n = custom.size() + 1;
-            while (names.contains("My Level " + n)) n++;
-            draft.name = "My Level " + n;
+            while (names.contains(GameText.MY_LEVEL + " " + n)) n++;
+            draft.name = GameText.MY_LEVEL + " " + n;
             open(draft, true);
         } catch (JSONException ex) { throw new IllegalStateException(ex); }
     }
