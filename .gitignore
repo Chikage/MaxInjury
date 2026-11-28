@@ -6,3 +6,6 @@ local.properties
 *.iml
 *.mobileprovision
 *.p12
+xcuserdata/
+DerivedData/
+*.xcarchive/

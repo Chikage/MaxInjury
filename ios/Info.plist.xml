@@ -3,8 +3,8 @@
 <plist version="1.0">
 <dict>
     <key>CFBundleIdentifier</key><string>icu.ringona.maxinjury</string>
-    <key>CFBundleName</key><string>Max Injury</string>
-    <key>CFBundleDisplayName</key><string>Max Injury</string>
+    <key>CFBundleName</key><string>Max Injury 3</string>
+    <key>CFBundleDisplayName</key><string>Max Injury 3</string>
     <key>CFBundleExecutable</key><string>MaxInjury</string>
     <key>CFBundleShortVersionString</key><string>1.1.0</string>
     <key>CFBundleVersion</key><string>3</string>

@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">Max Injury</string>
+    <string name="app_name">Max Injury 3</string>
     <color name="icon_background">#172E58</color>
     <style name="GameTheme" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:windowFullscreen">true</item>

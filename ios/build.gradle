@@ -8,6 +8,11 @@ buildscript {
 apply plugin: 'java'
 apply plugin: 'robovm'
 
+// Xcode's device, simulator and Archive builds must not share RoboVM's linker intermediates.
+if (providers.gradleProperty('xcodeIosBuildDir').isPresent()) {
+    layout.buildDirectory.set(file(providers.gradleProperty('xcodeIosBuildDir').get()))
+}
+
 java {
     sourceCompatibility = JavaVersion.VERSION_11
     targetCompatibility = JavaVersion.VERSION_11

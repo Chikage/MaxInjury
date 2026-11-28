@@ -1,16 +1,16 @@
-# Max Injury
+# Max Injury 3
 
 Android 和 iOS 共用同一份 Java 玩法与界面代码。游戏使用 libGDX 1.14.2 绘制原版 3D 模型，JBox2D 2.2.1.1 在侧视平面上计算木偶、机关和碰撞。所有关卡、模型、贴图、粒子配置及音效随包提供，可离线游玩。
 
 | | Android | iOS |
 | --- | --- | --- |
-| 应用名称 | Max Injury | Max Injury |
+| 应用名称 | Max Injury 3 | Max Injury 3 |
 | 应用标识 | `icu.ringona.maxinjury` | `icu.ringona.maxinjury` |
 | 系统版本 | 最低 API 30，目标 API 36 | 最低 iOS 17.0 |
 | 安装包架构 | `arm64-v8a` | iPhone 真机 `arm64` |
 | 版本 | 1.1.0，构建 3 | 1.1.0，构建 3 |
 
-已构建的设备包可直接取用。[Android 测试签名 APK](dist/Max-Injury-1.1.0-Android-arm64.apk) · [iOS 开发签名 IPA](dist/Max-Injury-1.1.0-iOS-arm64.ipa)
+已构建的设备包可直接取用。[Android Debug APK](dist/Max-Injury-3-1.1.0-Android-arm64.apk) · [Android Release APK（测试签名）](dist/Max-Injury-3-1.1.0-Android-arm64-release.apk) · [iOS 开发签名 IPA](dist/Max-Injury-3-1.1.0-iOS-arm64.ipa)
 
 ## 构建与运行
 
@@ -25,9 +25,17 @@ Android 和 iOS 共用同一份 Java 玩法与界面代码。游戏使用 libGDX
 
 Android 本地测试包位于 `android/build/outputs/apk/debug/android-debug.apk`。Release 任务生成供自行签名的 APK。iOS 设备包位于 `ios/build/robovm-build/robovm/MaxInjury.ipa`。iPhone 模拟器使用独立的 arm64 模拟器构建，设备 IPA 用于已获相应签名授权的 iPhone。
 
+### 使用 Xcode 运行、归档和分发 iOS 版
+
+直接打开 [`ios/MaxInjury.xcodeproj`](ios/MaxInjury.xcodeproj)，选择共享方案 **MaxInjury**。这是 iOS 应用目标，不是预制 IPA 的浏览器：每次构建都会调用仓库的 Gradle Wrapper，用 RoboVM 把当前 Java 代码编译为对应平台的可执行文件，并打包资源；Xcode 负责应用签名和归档。无需安装 XcodeGen，也不用先手工打 IPA。
+
+- **运行**：选 Apple Silicon 上的 iPhone 模拟器或已配置签名的 iPhone，点 ▶。首次构建需要已安装的 JDK 21；没有缓存时 Gradle 需要下载依赖。
+- **归档**：在目标的 **Signing & Capabilities** 确认 Team，选择 **Any iOS Device (arm64)**，点 **Product → Archive**。版本号和构建号默认读取 [`ios/Info.plist.xml`](ios/Info.plist.xml)；如果要给同一版本再次上传构建，请递增 `CFBundleVersion` 再归档。
+- **分发**：在 **Window → Organizer → Archives** 选中归档，点 **Distribute App → TestFlight & App Store**。上传需要相应的开发者团队权限和 App Store Connect 应用记录。编译和归档本身不会上传任何内容。
+
 ## 试玩
 
-游戏默认使用简体中文。在主菜单或暂停菜单打开 **设置 → 语言**，点 **简体中文** 或 **English** 即可切换。选择立即生效，下次启动时会继续使用。两种语言共用 **Max Injury** 应用名称、标题标志和背景美术。菜单、关卡标题和计分使用金属切角风格的专用字型[「撞刻黑」](tools/TYPEFACE.md)，操作提示使用思源系正文字体。最高分始终关联原关卡，玩家自建关卡会保留保存时的名称。
+游戏默认使用简体中文。在主菜单或暂停菜单打开 **设置 → 语言**，点 **简体中文** 或 **English** 即可切换。选择立即生效，下次启动时会继续使用。两种语言共用 **Max Injury 3** 应用名称、标题标志和背景美术。菜单、关卡标题和计分使用金属切角风格的专用字型[「撞刻黑」](tools/TYPEFACE.md)，操作提示使用思源系正文字体。最高分始终关联原关卡，玩家自建关卡会保留保存时的名称。
 
 横屏点 **开始游戏**。首次使用支持加速度计的手机时，用平常的握姿点 **校准**。进入 **新手教程 → 教程 1 · 滑动投掷 → 开始**，从木偶身上向左上方快速划过。持续按住拖动可拉拽木偶。碰撞取得伤害分，过旗并停稳后结算。**设置** 与暂停菜单都能重新校准。
 

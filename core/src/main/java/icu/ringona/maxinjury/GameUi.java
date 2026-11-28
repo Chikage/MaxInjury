@@ -263,7 +263,7 @@ final class GameUi {
     private void home() {
         Table menu = new Table();
         menu.defaults().space(6);
-        menu.add(image("fe_mi2logo")).size(208, 98).row();
+        menu.add(image("fe_mi3logo")).size(208, 98).row();
         menu.add(menuButton(text.get("home.play"), () -> {
             if (game.motion.available() && !game.prefs.getBoolean("tilt.configured", false)) game.options(MaxInjuryGame.Screen.MODES);
             else game.show(MaxInjuryGame.Screen.MODES);
